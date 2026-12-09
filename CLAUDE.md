@@ -37,7 +37,12 @@ All CSVs live in `data/`.
 - `active` `1`/`0`: inactive platforms (SMS II, SNES at launch) are hidden from the add-score
   flow and filters.
 
-`games.csv`: `id,platform_id,title,score_type,theme,notes,created_at`
+`games.csv`: `id,platform_id,title,score_type,theme,icon,sort,notes,created_at`
+- `icon`: a pixel-icon key (`brick three lblock pill`, with `cart` as the fallback for
+  empty or unknown values).
+- `sort`: an integer that orders the front-page strip (steps of 10). Rows without it come
+  last, in CSV order.
+- Keep `COLUMNS` identical in `index.html` and `worker/src/csv.js`.
 - `score_type`: only `points` (higher wins) at launch. `time`, `progress` and `versus` are
   "later" and the Worker rejects them.
 - `theme`: one of 8 retro palette keys (`dmg red gold sky pink violet lava mint`), which set
@@ -60,12 +65,23 @@ commit. Commit messages from the Worker read like `Score: skc tetris-gb 123456`.
 
 ## UX rules
 
-- Mobile first. Adding a score takes no more than 3 taps plus typing the number: pick the game
-  (recent ones first), pick the player (initials chips), type the value, save.
-- A new player (initials) can be added inline in that flow. New games are added in a separate
-  admin modal (password, catalog search, theme picker).
-- Show "NEW HIGH SCORE!" when a record is beaten.
-- Filters: platform, game, player. Leaderboard per game (1ST/2ND/3RD...). A player page.
+- Mobile first. **The front page is the scoreboard.**
+  - Swipe left or right, tap ◀ ▶, or press ←/→ to move between game boards (wrapping).
+  - The tab strip at the top shows the current game centred and large (own pixel icon plus
+    title), with its neighbours smaller and dimmed. Dots show the position.
+  - The first board on load is the game with the most recent score.
+  - There is no separate game-picker screen.
+- `+ ADD SCORE` opens a bottom sheet for the current board's game: initials chips (last player
+  pre-selected, plus `+NEW`), score, MORE (date and note), SAVE and CANCEL. That's no more than
+  3 taps plus typing.
+- A new player (initials) is added inline from the sheet via ENTER YOUR INITIALS. New games
+  are added in a separate admin modal (password, catalog search, theme picker), reached from
+  the ALL list or the admin-only `+` tab.
+- After saving: the "NEW HIGH SCORE!" screen if it's a record (tap to continue), otherwise a
+  short `SAVED · 4TH` toast. Then back to the board with the new row highlighted.
+- Navigation: tapping the logo goes to the front page, `ALL` goes to the all-games list
+  (`#/boards`), and tapping a board row opens that player's page. Every board shows all runs
+  (1ST, 2ND...).
 - Editing and deleting a score sit behind a soft password, like wishlistr's owner view.
   It's honour-system only: the CSV is public.
 - JSON or CSV export for backup.
@@ -79,14 +95,28 @@ commit. Commit messages from the Worker read like `Score: skc tetris-gb 123456`.
     rare subtle flicker;
   - every bright element glows with layered `text-shadow` / `box-shadow` bloom;
   - all text in Press Start 2P, uppercase.
-- The leaderboard columns are `RANK SCORE NAME` (1ST, 2ND...). 1st place is yellow, the rest
-  cyan, and only the top places get the bright treatment.
+- The leaderboard columns are `RANK SCORE NAME`.
+  - They sit close together and centred in fixed-width columns (58/98/48px, 12px gap).
+  - The table is inside a neon **bezel** in the game's colour.
+  - Every row has the same font size: 1st is yellow, 2nd–10th cyan, 11th and later dimmer
+    (`--label`).
+- **Never clip the glow.** No background boxes behind glowing text. The scroller has 16px
+  side padding and fades at the top and bottom with a mask.
+- **One corner radius** (`--r: 10px`) for every box: the bezel, buttons, chips, fields and
+  the sheet (top corners).
+- The scrollbar shows only while scrolling: thin, in the game colour, with no arrow buttons.
+- **Logo:** "HIGHSC" plus a spinning gold pixel coin as the 0, plus "RE". The coin is also
+  the favicon (an inline SVG data URI) and the PWA icon.
 - New players are added on an "ENTER YOUR INITIALS" screen with three slots, each with
   ▲▼ arrows. Typing on the keyboard also works.
-- Respect `prefers-reduced-motion`: no blinking or flicker when it is set.
+- Respect `prefers-reduced-motion`: when it is set there's no coin spin, blinking, flicker
+  or slide animation, but the glow stays.
 - Accent colour per platform (Game Boy pea-green, NES red/grey, SMS blue, SNES purple),
-  plus a per-game accent (`--game`) for the game title and game boxes.
-- **No trademarked logos, box art or game sprites.** Draw your own pixel icons in CSS/SVG.
+  plus a per-game accent (`--game`, from the game's theme) for the tab, the bezel, the dots
+  and the scrollbar.
+- **No trademarked logos, box art or game sprites.** Draw your own 16×16 pixel icons in
+  SVG: a brick (SMB), a block with a "3" (SMB3), a solid L (Tetris), a two-colour pill
+  (Dr. Mario), and a generic cartridge for the rest.
 - Touch targets ≥ 44px. Contrast that is readable on a phone in a dim living room.
 - UI language: English. Keep text short, and keep all strings in one `STRINGS` object.
 

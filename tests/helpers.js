@@ -114,6 +114,7 @@ async function mockWorker(page, worker) {
   await page.route(WORKER_ORIGIN + "/**", async (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    if (worker.offline) return route.abort("internetdisconnected");
     const body = JSON.parse(req.postData() || "null");
     worker.posts.push({ url: req.url(), method: req.method(), headers: req.headers(), body });
     let next = worker.queue.shift();
@@ -134,3 +135,42 @@ async function seedLocalStorage(page, obj) {
 }
 
 Object.assign(module.exports, { mockWorker, okScore, seedLocalStorage, WORKER_ORIGIN });
+
+const FRONT_TODAY = (page) => page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
+
+/** Boot the front page with mocked GitHub + Worker. Returns { s, w, errors }. */
+async function bootFront(page, { seed, queue = [], hash = "#/", clock = false, state, wait = ".bezel" } = {}) {
+  const s = state || newState();
+  const w = { queue: [...queue] };
+  if (clock) await page.clock.install();
+  if (seed) await seedLocalStorage(page, seed);
+  await mockGithub(page, s);
+  await mockWorker(page, w);
+  const errors = trackConsole(page);
+  await page.goto("./" + hash);
+  if (wait) await page.locator(wait).first().waitFor();
+  await page.waitForTimeout(400);
+  return { s, w, errors };
+}
+
+/** Real touch events through CDP (works in Chromium only). */
+async function swipe(page, from, to, steps = 6) {
+  const c = await page.context().newCDPSession(page);
+  await c.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y }] });
+  for (let i = 1; i <= steps; i++) {
+    await c.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }] });
+  }
+  await c.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await c.detach();
+  await page.waitForTimeout(350); // back-to-back gestures are flaky without a pause
+}
+
+/** Current board as the page shows it. */
+const current = (page) => page.evaluate(() => ({
+  title: (document.querySelector(".tab.on .lbl") || {}).textContent,
+  dot: [...document.querySelectorAll(".dot")].findIndex((d) => d.classList.contains("on")),
+  game: getComputedStyle(document.querySelector(".bezel")).getPropertyValue("--game").trim(),
+}));
+const boardRows = (page) => page.locator(".scroll .tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((s) => s.innerText.trim())));
+
+Object.assign(module.exports, { FRONT_TODAY, bootFront, swipe, current, boardRows });

@@ -98,6 +98,7 @@ test("no free-text string literals outside STRINGS (allow-list: CSS, ids, keys, 
     /^--?[\w-]+$/,                                      // css custom property names
     /^[.#\[][\w\-.#\[\]="' >:]+$/,                      // css selectors (".fixed .main")
     /^\s?[\w-]+( [\w-]+)*$/,                           // class lists / fragments (all lower-case tokens, e.g. " on")
+    /^ bad" aria-invalid="true$/,                       // attribute fragment
     /^ aria-(current|invalid|pressed|expanded)="(true|false)"$/,                           // attribute fragment
   ];
   const bad = strings.filter((l) => /[A-Za-z]{2,}/.test(l) && !allow.some((re) => re.test(l)));

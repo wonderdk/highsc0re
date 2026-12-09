@@ -6,6 +6,8 @@ import worker from "../src/index.js";
 import { parseCSV, buildCsv, COLUMNS } from "../src/csv.js";
 
 const DATA = new URL("../../data/", import.meta.url);
+// Live players and scores change with every real save, so the fake starts from empty tables.
+const EMPTY = { players: "id,name,created_at\n", scores: "id,game_id,player_id,value,display,played_at,note,device,created_at\n" };
 const seed = n => fs.readFileSync(new URL(n + ".csv", DATA), "utf8");
 const ENV = { GITHUB_TOKEN: "t", HIGHSCORE_KEY: "key", RETRY_BASE_MS: 0 };
 const DEVICE = "d_test-device-1";
@@ -13,7 +15,7 @@ const DEVICE = "d_test-device-1";
 /* ---------- fake GitHub (Git Data API, one branch) ---------- */
 function fakeGithub(files = {}, opts = {}) {
   const gh = { calls: [], commits: {}, trees: {}, head: "c0", patches: 0, onPatch: null, patchStatuses: [], ...opts };
-  gh.commits.c0 = { tree: "t0", files: { platforms: seed("platforms"), games: seed("games"), players: seed("players"), scores: seed("scores"), ...files } };
+  gh.commits.c0 = { tree: "t0", files: { platforms: seed("platforms"), games: seed("games"), players: EMPTY.players, scores: EMPTY.scores, ...files } };
   gh.trees.t0 = gh.commits.c0.files;
   let n = 0;
   const reply = (obj, status = 200) => new Response(typeof obj === "string" ? obj : JSON.stringify(obj), { status });
@@ -117,7 +119,7 @@ test("initials rules and storage", async () => {
 test("unknown game, unknown player, unsupported score type", async () => {
   assert.equal((await call(fakeGithub(), score({ game_id: "nope-gb" }))).status, 404);
   assert.equal((await call(fakeGithub(), score({ player_id: "zzz", new_player: null }))).status, 404);
-  const games = seed("games") + "race-gb,gb,Race,time,sky,,2026-12-09T00:00:00Z\n";
+  const games = seed("games") + "race-gb,gb,Race,time,sky,cart,50,,2026-12-09T00:00:00Z\n";
   const r = await call(fakeGithub({ games }), score({ game_id: "race-gb" }));
   assert.equal(r.status, 400);
   assert.equal(r.body.error, "unsupported_score_type");
@@ -292,4 +294,35 @@ test("blank secrets mean not_configured", async () => {
     assert.equal(res.status, 500);
     assert.equal((await res.json()).error, "not_configured");
   }
+});
+
+/* ---------- M3: games.csv gained icon and sort ---------- */
+const OLD_GAMES = "id,platform_id,title,score_type,theme,notes,created_at\ntetris-gb,gb,Tetris,points,dmg,,2026-12-09T00:00:00Z\n";
+
+test("the games parser reads both the old and the new header", () => {
+  const old = parseCSV(OLD_GAMES, COLUMNS.games);
+  assert.equal(old.length, 1);
+  assert.deepEqual([old[0].id, old[0].theme, old[0].icon, old[0].sort, old[0].created_at], ["tetris-gb", "dmg", "", "", "2026-12-09T00:00:00Z"]);
+  const now = parseCSV(seed("games"), COLUMNS.games);
+  assert.deepEqual(now.slice(0, 4).map(g => [g.id, g.icon, g.sort]),
+    [["super-mario-bros-nes", "brick", "10"], ["super-mario-bros-3-nes", "three", "20"], ["tetris-gb", "lblock", "30"], ["dr-mario-gb", "pill", "40"]]);
+});
+
+test("writing games.csv with the new columns keeps old rows and gains empty icon and sort", () => {
+  assert.equal(buildCsv("games", parseCSV(OLD_GAMES, COLUMNS.games)),
+    "id,platform_id,title,score_type,theme,icon,sort,notes,created_at\ntetris-gb,gb,Tetris,points,dmg,,,,2026-12-09T00:00:00Z\n");
+  assert.equal(buildCsv("games", parseCSV(seed("games"), COLUMNS.games)), seed("games"));
+});
+
+test("a score is accepted against an old-header or a new-header games.csv", async () => {
+  for (const games of [OLD_GAMES, seed("games")]) {
+    const r = await call(fakeGithub({ games }), score());
+    assert.equal(r.status, 200);
+  }
+});
+
+test("COLUMNS in index.html and worker/src/csv.js are identical", () => {
+  const html = fs.readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  const block = html.match(/const COLUMNS = (\{[\s\S]*?\n\});/)[1];
+  assert.deepEqual(new Function("return " + block)(), COLUMNS);
 });

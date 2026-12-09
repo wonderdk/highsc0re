@@ -29,7 +29,7 @@ s_tet0000002,tetris-gb,jam,180000,180000,2026-11-02,,d_fixture-device,2026-11-02
 s_tet0000003,tetris-gb,jam,150500,150500,2026-11-03,,d_fixture-device,2026-11-03T12:00:00Z
 s_tet0000004,tetris-gb,mds,99000,99000,2026-11-04,,d_fixture-device,2026-11-04T12:00:00Z
 s_tet0000005,tetris-gb,ass,42000,42000,2026-11-05,,d_fixture-device,2026-11-05T12:00:00Z
-s_tet0000006,tetris-gb,skc,12300,12300,2026-11-06,,d_fixture-device,2026-11-06T12:00:00Z
+s_tet0000006,tetris-gb,skc,12300,12300,2026-12-05,,d_fixture-device,2026-12-05T12:00:00Z
 s_drm0000001,dr-mario-gb,mds,88000,88000,2026-11-25,,d_fixture-device,2026-11-25T12:00:00Z
 s_drm0000002,dr-mario-gb,jam,99000,99000,2026-11-10,,d_fixture-device,2026-11-10T12:00:00Z
 s_drm0000003,dr-mario-gb,skc,88000,88000,2026-11-20,,d_fixture-device,2026-11-20T12:00:00Z

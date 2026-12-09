@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>HIGHSC0RE</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 shape-rendering=%27crispEdges%27%3E%3Cg fill=%27%23ffcc33%27%3E%3Crect x=%275%27 y=%271%27 width=%276%27 height=%2714%27/%3E%3Crect x=%273%27 y=%272%27 width=%2710%27 height=%2712%27/%3E%3Crect x=%272%27 y=%274%27 width=%2712%27 height=%278%27/%3E%3C/g%3E%3Cg fill=%27%23c98a00%27%3E%3Crect x=%2712%27 y=%274%27 width=%272%27 height=%278%27/%3E%3Crect x=%2711%27 y=%272%27 width=%272%27 height=%272%27/%3E%3Crect x=%2711%27 y=%2712%27 width=%272%27 height=%272%27/%3E%3Crect x=%277%27 y=%274%27 width=%272%27 height=%278%27/%3E%3C/g%3E%3Crect x=%274%27 y=%273%27 width=%272%27 height=%273%27 fill=%27%23fff6b0%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
@@ -14,20 +15,23 @@
     --yellow:#fff04a; --yellow-glow:#ffb800;
     --red:#ff3b5c;    --red-glow:#ff0040;
     --white:#e8f6ff;
-    --dim:#2a5b7a;
-    --label:#7fb2d4;  /* readable secondary text; --dim is for borders only */
+    --label:#6f9fbf;  /* readable secondary text */
+    --dim:#2a5b7a;    /* borders only, never text */
+    --coin:#ffcc33; --coin-dark:#c98a00;
+    --r:10px;         /* one corner radius for every box */
     --game:#ff3b5c; --game-glow:#ff0040;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%}
-  body{background:var(--bg);color:var(--cyan);font:11px/1.7 'Press Start 2P',monospace;
-       text-transform:uppercase;overflow-x:hidden}
+  body{background:var(--bg);color:var(--cyan);font:12px/1.7 'Press Start 2P',monospace;text-transform:uppercase;overflow:hidden}
   a{color:inherit;text-decoration:none}
-  button{font:inherit;color:inherit;text-transform:inherit;background:none;border:0}
+  a,button{-webkit-tap-highlight-color:transparent}
+  button{font:inherit;color:inherit;text-transform:inherit;background:none;border:0;cursor:pointer}
+  svg{display:block}
 
-  /* CRT layers: all purely decorative */
+  /* CRT layers: purely decorative, never catch taps */
   .fx{position:fixed;inset:0;pointer-events:none}
-  .fx-stars{z-index:0;opacity:.55;
+  .fx-stars{z-index:0;opacity:.5;
     background-image:
       radial-gradient(1.5px 1.5px at 12% 18%,#ff4fd8 50%,transparent 51%),
       radial-gradient(1.5px 1.5px at 78% 9%,#4fd8ff 50%,transparent 51%),
@@ -36,103 +40,188 @@
       radial-gradient(1.5px 1.5px at 55% 88%,#ff6a3d 50%,transparent 51%),
       radial-gradient(1.5px 1.5px at 6% 80%,#4fd8ff 50%,transparent 51%),
       radial-gradient(1.5px 1.5px at 66% 33%,#ffffff 50%,transparent 51%)}
-  .fx-scan{z-index:5;background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.2) 2px 3px)}
-  .fx-vig{z-index:6;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 60%,rgba(0,0,0,.55) 100%)}
-  @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.95}94%{opacity:1}97%{opacity:.97}}
-  @keyframes blink{50%{opacity:.35}}
-  @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+  .fx-scan{z-index:20;background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.25) 2px 3px)}
+  .fx-vig{z-index:21;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 60%,rgba(0,0,0,.6) 100%)}
+  @keyframes flicker{0%,92%,94%,100%{opacity:1}93%{opacity:.94}97%{opacity:.97}}
+  @keyframes blink{50%{opacity:0}}
+  @keyframes spin{0%,100%{transform:scaleX(1)}25%{transform:scaleX(.45)}50%{transform:scaleX(.12)}75%{transform:scaleX(.45)}}
+  @keyframes boardIn{from{opacity:0;transform:translateX(var(--from,0))}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+  }
 
-  /* glow */
+  /* glow: layered text-shadow. Never put a background on an element that has one. */
   .g-cyan{color:var(--cyan);text-shadow:0 0 2px #fff,0 0 6px var(--cyan),0 0 14px var(--cyan-glow),0 0 28px var(--cyan-glow)}
   .g-yellow{color:var(--yellow);text-shadow:0 0 2px #fff,0 0 6px var(--yellow),0 0 14px var(--yellow-glow),0 0 28px var(--yellow-glow)}
   .g-red{color:var(--red);text-shadow:0 0 2px #fff,0 0 6px var(--red),0 0 14px var(--red-glow),0 0 26px var(--red-glow)}
   .g-game{color:var(--game);text-shadow:0 0 2px #fff,0 0 6px var(--game),0 0 14px var(--game-glow),0 0 26px var(--game-glow)}
   .g-white{color:var(--white);text-shadow:0 0 2px #fff,0 0 8px #9fe8ff,0 0 20px #3aa0ff}
   .label{color:var(--label)}
-
-  /* page frame */
-  #app{position:relative;z-index:1;max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;
-       display:flex;flex-direction:column;padding:8px 16px 0;animation:flicker 6s infinite;overflow-wrap:anywhere}
-  #app.fixed{height:100vh;height:100dvh;min-height:0}
-  .top{flex:none;display:flex;align-items:center;justify-content:space-between}
-  .brand{display:inline-flex;align-items:center;min-height:44px;font-size:13px;letter-spacing:.05em}
-  .head{flex:none}
-  .main{flex:1 1 auto;min-height:0;padding-bottom:24px}
-  .fixed .main{overflow-y:auto;padding-bottom:0;overscroll-behavior:contain}
-  .foot{flex:none;padding:10px 0 calc(12px + env(safe-area-inset-bottom))}
+  .blink{animation:blink 1.2s steps(1) infinite}
   .center{text-align:center}
-  .section{margin:18px 0 6px}
 
-  /* chips (filters) */
-  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
-  .chip{display:inline-flex;align-items:center;justify-content:center;min-width:58px;min-height:44px;padding:0 10px;
-        border:2px solid var(--cyan);color:var(--cyan);text-shadow:0 0 6px var(--cyan);box-shadow:0 0 6px var(--cyan-glow)}
+  /* page frame: the page itself never scrolls; .main and .scroll do */
+  #app{position:relative;z-index:1;max-width:480px;margin:0 auto;height:100vh;height:100dvh;
+       display:flex;flex-direction:column;animation:flicker 6s infinite;overflow-wrap:anywhere}
+  .main{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 16px 24px;overscroll-behavior:contain}
+
+  /* top bar and logo (coin zero) */
+  .top{flex:none;display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:8px 8px 0}
+  .logo-link{grid-column:2;justify-self:center;display:inline-flex;align-items:center;min-height:44px}
+  .logo{font-size:17px;letter-spacing:.04em;white-space:nowrap;display:inline-flex;align-items:center}
+  .logo .l{color:var(--red);text-shadow:0 0 2px #fff,0 0 6px var(--red),0 0 14px var(--red-glow),0 0 28px var(--red-glow)}
+  .coin{display:inline-block;width:.95em;height:1.1em;margin:0 .06em;position:relative;background:var(--coin);border-radius:45%;
+        box-shadow:inset -.14em 0 0 var(--coin-dark),inset .08em .08em 0 #fff6b0,0 0 8px var(--yellow-glow),0 0 18px var(--yellow-glow);
+        animation:spin 1.8s steps(6) infinite}
+  .coin::after{content:"";position:absolute;left:42%;top:22%;width:16%;height:56%;background:var(--coin-dark)}
+  .all{grid-column:3;display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:11px}
+
+  /* game tab strip: tabs sit on top of each other and slide by --dx */
+  .tabs{flex:none;display:flex;align-items:center;gap:4px;padding:2px 8px 0}
+  .arr{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:14px}
+  .arr[disabled]{opacity:.3}
+  .strip{position:relative;flex:1;height:116px}
+  .tab{position:absolute;left:50%;bottom:16px;width:58px;display:flex;flex-direction:column;align-items:center;gap:6px;
+       font-size:7px;line-height:1.3;text-align:center;opacity:.45;
+       transform:translateX(calc(-50% + var(--dx,0px)));
+       transition:transform .2s ease,opacity .2s ease,width .2s ease,font-size .2s ease}
+  .tab .ic{width:30px;height:30px;color:var(--game);shape-rendering:crispEdges;image-rendering:pixelated;transition:width .2s ease,height .2s ease}
+  .tab .lbl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;padding:4px 10px;margin:-4px -10px}
+  .tab.on{width:92px;opacity:1;font-size:9px}
+  .tab.on .ic{width:46px;height:46px;filter:drop-shadow(0 0 4px var(--game)) drop-shadow(0 0 10px var(--game-glow))}
+  .tab.far{opacity:0;pointer-events:none}
+  .dots{flex:none;text-align:center;font-size:8px;letter-spacing:6px;line-height:1;margin:2px 0 0;min-height:10px}
+  .dot{color:var(--label)}
+  .dot.on{color:var(--game);text-shadow:0 0 2px #fff,0 0 6px var(--game),0 0 14px var(--game-glow)}
+
+  /* bezel: the neon frame round the score table */
+  .bezel{margin:12px 18px 0;flex:1;min-height:0;display:flex;flex-direction:column;
+         border:2px solid var(--game);border-radius:var(--r);padding:14px 0 10px;
+         box-shadow:0 0 8px var(--game),0 0 20px var(--game-glow),inset 0 0 12px rgba(0,0,0,.9),inset 0 0 18px var(--game-glow);
+         transition:border-color .2s ease,box-shadow .2s ease;touch-action:pan-y}
+  .bezel h3{font-weight:400;font-size:13px;margin-bottom:12px}
+  /* fixed px columns, so every row lines up with the header */
+  .thead,.tr{display:grid;grid-template-columns:var(--rank-w,58px) var(--score-w,98px) 48px;column-gap:12px;justify-content:center}
+  .thead{padding:0 20px 0 16px}
+  .thead span:nth-child(2),.tr span:nth-child(2){text-align:right}
+  .thead span:nth-child(3),.tr span:nth-child(3){text-align:center}
+  .scroll{position:relative;flex:1;min-height:0;overflow-y:auto;padding:10px 16px;
+          -webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 14px),transparent);
+                  mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 14px),transparent)}
+  .tr{align-items:center;min-height:44px;font-size:14px;white-space:nowrap}
+  .tr.rest{color:var(--label)}
+  .tr.fresh{color:#fff;text-shadow:0 0 2px #fff,0 0 8px #fff,0 0 18px #fff,0 0 30px #fff}
+  .swap{animation:boardIn .2s ease}
+  .empty{text-align:center;padding:30px 0}
+  /* scrollbar only while scrolling (JS toggles .scrolling) */
+  .scroll,.main{scrollbar-width:thin;scrollbar-color:transparent transparent}
+  .scroll.scrolling{scrollbar-color:var(--game) transparent}
+  .scroll::-webkit-scrollbar,.main::-webkit-scrollbar{width:4px}
+  .scroll::-webkit-scrollbar-track,.main::-webkit-scrollbar-track{background:transparent}
+  .scroll::-webkit-scrollbar-button,.main::-webkit-scrollbar-button{display:none;height:0}
+  .scroll::-webkit-scrollbar-thumb,.main::-webkit-scrollbar-thumb{background:transparent;border-radius:2px}
+  .scroll.scrolling::-webkit-scrollbar-thumb{background:var(--game);box-shadow:0 0 6px var(--game-glow)}
+
+  /* buttons */
+  .foot{flex:none;padding:14px 18px calc(18px + env(safe-area-inset-bottom))}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;text-align:center;padding:14px 0;font-size:13px;
+       border:2px solid var(--yellow);color:var(--yellow);border-radius:var(--r);
+       box-shadow:0 0 10px var(--yellow-glow),inset 0 0 10px var(--yellow-glow);text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow)}
+  .btn.ghost{border-color:var(--dim);color:var(--label);box-shadow:none;text-shadow:none;font-size:11px;margin-top:10px}
+  .btn[disabled]{opacity:.5}
+
+  /* add-score sheet, initials overlay */
+  .shade{position:absolute;inset:0;z-index:4;background:rgba(0,0,0,.55)}
+  .sheet{position:absolute;left:0;right:0;bottom:var(--kb,0px);z-index:5;max-height:calc(100% - var(--kb,0px));overflow-y:auto;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+         background:rgba(2,3,10,.96);border-top:2px solid var(--yellow);border-radius:var(--r) var(--r) 0 0;
+         box-shadow:0 -6px 24px rgba(255,184,0,.35)}
+  .sheet:focus,.init:focus,.celebrate:focus{outline:none}
+  .sheet .ttl{font-size:13px}
+  .sheet .lbl{margin-top:16px}
+  .chips{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 14px}
+  .chip{display:inline-flex;align-items:center;justify-content:center;min-width:66px;min-height:48px;padding:0 10px;font-size:13px;
+        border:2px solid var(--cyan);color:var(--cyan);border-radius:var(--r);text-shadow:0 0 6px var(--cyan);box-shadow:0 0 6px var(--cyan-glow)}
   .chip.on{background:var(--cyan);color:#02030a;text-shadow:none;box-shadow:0 0 14px var(--cyan),0 0 26px var(--cyan-glow)}
-
-  /* game list */
-  .game{display:block;margin:10px 0;padding:10px;min-height:44px;color:var(--game);border:2px solid var(--game);
-        box-shadow:0 0 8px var(--game-glow),inset 0 0 8px var(--game-glow)}
-  .game .name{margin-top:4px}
-  .game .best{display:flex;justify-content:space-between;gap:10px;margin-top:6px;color:var(--white)}
-  .tag{display:inline-block;padding:3px 6px;border:1px solid currentColor;font-size:10px;line-height:1.5}
-
-  /* leaderboard */
-  .board{width:100%;border-collapse:collapse;font-size:12px}
-  .board th{position:sticky;top:0;z-index:2;background:var(--bg);font-weight:400;padding:6px 0 8px;text-align:right}
-  .board th:first-child,.board td:first-child{text-align:left;width:30%}
-  .board td{padding:0;text-align:right;height:44px}
-  .board td a{display:flex;align-items:center;justify-content:flex-end;height:44px;min-width:44px}
-  .board td.rank{white-space:nowrap}
-  .board tr.top10 td{color:var(--cyan);text-shadow:0 0 6px var(--cyan),0 0 14px var(--cyan-glow)}
-  .board tr.first td{color:var(--yellow);text-shadow:0 0 2px #fff,0 0 6px var(--yellow),0 0 14px var(--yellow-glow),0 0 28px var(--yellow-glow)}
-  .board tr.rest td{color:var(--cyan);opacity:.7}
-  .board tr.hl td{background:rgba(255,240,74,.16);box-shadow:inset 0 2px 0 var(--yellow),inset 0 -2px 0 var(--yellow)}
-  .chips-row{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start}
-  .chips-row .chip{flex:none}
-  .ctrl{display:flex;align-items:center;justify-content:space-between;margin:8px 0 4px}
-  .ctrl a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
-  .btn{display:flex;align-items:center;justify-content:center;min-height:48px;border:2px solid var(--yellow);color:var(--yellow);
-       box-shadow:0 0 10px var(--yellow-glow),inset 0 0 10px var(--yellow-glow);
-       text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow)}
-  .btn.blink{animation:blink 1.4s steps(1) infinite}
-
-  /* player page rows */
-  .run{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:6px 0;border-bottom:1px solid var(--dim)}
-  .run .t{flex:1;min-width:0;color:var(--game)}
-  .run .v{color:var(--white);text-align:right}
-  .run small{display:block;font-size:10px;color:var(--label)}
-
-  .nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
-  /* PLAY */
-  .box{border:2px solid currentColor;padding:10px;min-height:44px;box-shadow:0 0 8px currentColor,inset 0 0 8px currentColor}
-  .step{margin:16px 0 6px}
-  .pick{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 8px;text-align:left;color:var(--game);border-bottom:1px solid var(--dim)}
-  .pick.on{background:rgba(79,216,255,.16)}
-  .picklist{max-height:180px;overflow-y:auto;margin-top:8px;border:1px solid var(--dim)}
   .chip.new{border-color:var(--dim);color:var(--label);box-shadow:none;text-shadow:none}
-  .field{display:block;width:100%;min-height:44px;padding:8px 10px;background:transparent;color:var(--yellow);
-         border:2px solid var(--yellow);font:inherit;text-transform:uppercase;box-shadow:0 0 8px var(--yellow-glow),inset 0 0 8px var(--yellow-glow)}
-  .field.big{font-size:20px;text-align:right}
-  .field.bad{border-color:var(--red);color:var(--red);box-shadow:0 0 8px var(--red-glow),inset 0 0 8px var(--red-glow)}
-  .more{min-height:44px;margin-top:14px;color:var(--label)}
-  .more-box label{display:block;margin:8px 0 4px;color:var(--label)}
-  .more-box .field{font-size:11px;text-align:left;color:var(--cyan);border-color:var(--cyan);box-shadow:none}
-  .err{margin-top:12px;text-align:center}
-  button.btn{width:100%;background:none;font:inherit;text-transform:uppercase;cursor:pointer}
-  button.btn[disabled]{opacity:.5}
+  .field{display:block;width:100%;min-height:52px;margin:10px 0 14px;padding:12px;background:transparent;font:inherit;text-transform:uppercase;
+         font-size:22px;text-align:right;color:var(--yellow);border:2px solid var(--yellow);border-radius:var(--r);
+         text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow);box-shadow:0 0 8px var(--yellow-glow),inset 0 0 8px var(--yellow-glow)}
+  .field.bad{border-color:var(--red);color:var(--red);text-shadow:0 0 6px var(--red);box-shadow:0 0 8px var(--red-glow),inset 0 0 8px var(--red-glow)}
+  .more{min-height:44px;color:var(--label)}
+  .more-box label{display:block;margin:8px 0 0;color:var(--label)}
+  .more-box .field{font-size:16px;text-align:left;color:var(--cyan);border-color:var(--cyan);text-shadow:none;box-shadow:none;margin-top:6px}
+  .err{margin:6px 0 10px;text-align:center}
+  .init{position:absolute;inset:0;z-index:6;background:rgba(2,3,10,.97);padding:0 18px;text-align:center;overflow-y:auto}
   .initials{display:flex;justify-content:center;gap:18px;margin:18px 0}
   .slot{display:flex;flex-direction:column;align-items:center;gap:6px}
   .slot button{min-width:44px;min-height:44px;font-size:14px}
-  .slot .ch{font-size:30px;line-height:1;border-bottom:3px solid currentColor}
+  .slot .ch{font-size:30px;line-height:1;padding-bottom:4px;box-shadow:0 3px 0 currentColor}
   .slot.cur{color:var(--cyan)}
-  .hidden-in{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+  .hidden-in{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;font-size:16px}  /* 16px: iOS zooms smaller inputs */
+
+  /* toast and celebration live outside #app, under the scanlines */
+  .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:8;max-width:90%;
+         padding:12px 16px;background:rgba(2,3,10,.96);border:2px solid var(--yellow);border-radius:var(--r);color:var(--yellow);
+         box-shadow:0 0 10px var(--yellow-glow);white-space:nowrap}
+  .toast:not(.show){visibility:hidden;opacity:0}
+  .celebrate{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;
+             background:rgba(2,3,10,.97);text-align:center;padding:20px;overflow-wrap:anywhere;cursor:pointer}
+  .celebrate .nhs{font-size:28px;line-height:1.5}
+  .celebrate svg{width:46px;height:46px;color:var(--game);shape-rendering:crispEdges;filter:drop-shadow(0 0 6px var(--game-glow))}
+
+  /* list and player pages */
+  .section{margin:18px 0 6px}
+  .game{display:block;margin:10px 0;padding:10px;min-height:44px;color:var(--game);border:2px solid var(--game);border-radius:var(--r);
+        box-shadow:0 0 8px var(--game-glow),inset 0 0 8px var(--game-glow)}
+  .game .name{margin-top:4px}
+  .game .best{display:flex;justify-content:space-between;gap:10px;margin-top:6px;color:var(--white)}
+  .tag{display:inline-block;padding:3px 6px;font-size:10px;line-height:1.5;box-shadow:inset 0 0 0 1px currentColor}
+  .run{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:6px 0;box-shadow:0 1px 0 var(--dim)}
+  .run .t{flex:1;min-width:0;color:var(--game)}
+  .run .v{color:var(--white);text-align:right}
+  .run small{display:block;font-size:10px;color:var(--label)}
   .status{margin:40px 0;text-align:center}
   .status .btn{margin-top:24px}
 </style>
 </head>
 <body>
 <div class="fx fx-stars" aria-hidden="true"></div>
+
+<!-- pixel icons, 16x16, our own drawings. The page picks one by the game's icon key. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-brick" viewBox="0 0 16 16">
+      <rect width="16" height="16" fill="#1a0a04"/>
+      <g fill="currentColor"><rect x="0" y="0" width="7" height="7"/><rect x="8" y="0" width="8" height="7"/>
+      <rect x="0" y="8" width="3" height="8"/><rect x="4" y="8" width="8" height="8"/><rect x="13" y="8" width="3" height="8"/></g>
+      <g fill="#fff" opacity=".55"><rect x="0" y="0" width="7" height="1"/><rect x="8" y="0" width="8" height="1"/><rect x="4" y="8" width="8" height="1"/></g>
+    </symbol>
+    <symbol id="i-three" viewBox="0 0 16 16">
+      <rect width="16" height="16" fill="currentColor"/>
+      <rect x="1" y="1" width="14" height="14" fill="#2a0008" opacity=".55"/>
+      <g fill="#fff"><rect x="5" y="3" width="6" height="2"/><rect x="9" y="5" width="2" height="2"/><rect x="6" y="7" width="5" height="2"/>
+      <rect x="9" y="9" width="2" height="2"/><rect x="5" y="11" width="6" height="2"/></g>
+    </symbol>
+    <symbol id="i-lblock" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="4" y="1" width="4" height="12"/><rect x="8" y="9" width="4" height="4"/></g>
+    </symbol>
+    <symbol id="i-pill" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="2" y="5" width="6" height="6"/><rect x="1" y="6" width="1" height="4"/></g>
+      <g fill="#ffd84a"><rect x="8" y="5" width="6" height="6"/><rect x="14" y="6" width="1" height="4"/></g>
+      <g fill="#fff"><rect x="3" y="6" width="2" height="1"/><rect x="9" y="6" width="2" height="1"/></g>
+    </symbol>
+    <symbol id="i-cart" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="2" y="2" width="12" height="13"/><rect x="3" y="1" width="10" height="1"/></g>
+      <rect x="4" y="3" width="8" height="6" fill="#02030a" opacity=".75"/>
+      <rect x="5" y="4" width="6" height="4" fill="currentColor" opacity=".55"/>
+      <rect x="4" y="12" width="8" height="2" fill="#02030a" opacity=".75"/>
+      <rect x="3" y="2" width="10" height="1" fill="#fff" opacity=".5"/>
+    </symbol>
+  </defs>
+</svg>
+
 <div id="app"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div class="fx fx-scan" aria-hidden="true"></div>
 <div class="fx fx-vig" aria-hidden="true"></div>
 
@@ -144,9 +233,10 @@ const REPO = "wonderdk/highsc0re";
 const BRANCH = "main";
 const DATA_DIR = "data";
 const FILES = ["platforms", "games", "players", "scores"];
+// Keep the games list identical to COLUMNS.games in worker/src/csv.js.
 const COLUMNS = {
   platforms: ["id","name","short","color","sort","active"],
-  games:     ["id","platform_id","title","score_type","theme","notes","created_at"],
+  games:     ["id","platform_id","title","score_type","theme","icon","sort","notes","created_at"],
   players:   ["id","name","created_at"],
   scores:    ["id","game_id","player_id","value","display","played_at","note","device","created_at"],
 };
@@ -156,12 +246,17 @@ const WRITE_KEY = "tekMk9s1hz2biajktATHStOi8MRK3Tl1ntytQGrR";
 const REFETCH_MS = 15000;          // debounce for focus / visibilitychange
 const NO_RESET_HEADER_MS = 10 * 60 * 1000;
 const PENDING_MAX_AGE_MS = 15 * 60 * 1000;
-const RECENT_MAX = 6;
 const MIN_PAD = 6;                 // board scores are zero-padded to at least this width
+const SWIPE_MIN_DX = 50;           // swipe needs |dx| >= 50px and |dx| > 1.5 * |dy|
+const SWIPE_RATIO = 1.5;
+const SWIPE_EDGE_PX = 24;          // touches this close to the screen edge are not swipes
+const TOAST_MS = 2500;
+const FRESH_MS = 4000;
+const SCROLLBAR_MS = 900;
+const NEIGHBOUR_DX = 81;           // centre-to-centre distance between the current tab and a neighbour
 
 // Test hook: ?data=tests/fixtures reads the CSVs from that relative folder, with no GitHub
-// API calls and no localStorage cache.
-// Honoured only on localhost and only for a plain relative path.
+// API calls and no localStorage cache. Honoured only on localhost and only for a plain relative path.
 const DATA_OVERRIDE = (() => {
   const v = new URLSearchParams(location.search).get("data");
   const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -180,9 +275,13 @@ const THEMES = {
   mint:   { "--game": "#5fffd0", "--game-glow": "#00d8a0" },
 };
 const PLATFORM_DEFAULT_THEME = { gb: "dmg", nes: "red", sms: "sky", snes: "violet" };
+// Icon keys that have a <symbol id="i-<key>"> above. Anything else shows "cart".
+const ICONS = ["brick", "three", "lblock", "pill", "cart"];
 
 const STRINGS = {
   brand: "HIGHSC0RE",
+  logo_a: "HIGHSC",
+  logo_b: "RE",
   all: "ALL",
   platforms: "PLATFORMS",
   players: "PLAYERS",
@@ -191,8 +290,12 @@ const STRINGS = {
   col_name: "NAME",
   prev: "◀",
   next: "▶",
-  game_n: "GAME {0}/{1}",
-  insert_coin: "INSERT COIN",
+  aria_prev_game: "PREVIOUS GAME: {0}",
+  aria_next_game: "NEXT GAME: {0}",
+  aria_initials: "ENTER YOUR INITIALS",
+  aria_filter_platform: "FILTER BY PLATFORM",
+  add_score: "+ ADD SCORE",
+  add_score_title: "ADD SCORE · ",
   no_games: "NO GAMES YET",
   no_scores: "NO SCORES YET",
   loading: "LOADING...",
@@ -201,35 +304,28 @@ const STRINGS = {
   retry: "TRY AGAIN",
   not_found: "NOT FOUND",
   back: "BACK TO BOARDS",
-  coming_soon: "COMING SOON",
   best_per_game: "BEST PER GAME",
   all_runs: "ALL RUNS",
-  filter_player: "PLAYER",
   err_load: "COULD NOT READ {0} ({1})",
-  aria_filter_platform: "FILTER BY PLATFORM",
-  aria_filter_player: "HIGHLIGHT PLAYER",
-  aria_prev_game: "PREVIOUS GAME",
-  aria_next_game: "NEXT GAME",
-  nav_play: "PLAY",
-  nav_boards: "BOARDS",
-  play_title: "PLAYER SELECT",
-  step_game: "1 GAME",
-  step_player: "2 PLAYER",
-  step_score: "3 SCORE",
-  recent: "RECENT:",
-  add_game: "+ GAME",
+  step_player: "PLAYER",
+  step_score: "SCORE",
   new_player: "+NEW",
   more: "MORE",
   date: "DATE",
   note: "NOTE",
   save: "SAVE",
+  cancel: "CANCEL",
   saving: "SAVING...",
   busy_retry: "BUSY - TAP TO RETRY",
   offline_retry: "NO CONNECTION - TAP TO RETRY",
-  err_pick_game: "PICK A GAME",
   err_pick_player: "PICK A PLAYER",
   err_score: "ENTER A SCORE, DIGITS ONLY",
   err_save: "SAVE FAILED ({0})",
+  err_field_value: "CHECK THE SCORE",
+  err_field_played_at: "CHECK THE DATE",
+  err_field_note: "CHECK THE NOTE",
+  err_field: "CHECK THE FORM",
+  err_no_key: "SAVING IS NOT SET UP",
   enter_your: "ENTER YOUR",
   initials: "INITIALS",
   tap_hint: "TAP ▲▼ OR TYPE",
@@ -241,12 +337,15 @@ const STRINGS = {
   down: "▼",
   aria_up: "NEXT LETTER",
   aria_down: "PREVIOUS LETTER",
-  aria_pick_game: "PICK GAME",
-  err_field_value: "CHECK THE SCORE",
-  err_field_played_at: "CHECK THE DATE",
-  err_field_note: "CHECK THE NOTE",
-  err_field: "CHECK THE FORM",
-  err_no_key: "SAVING IS NOT SET UP",
+  nhs_1: "NEW",
+  nhs_2: "HIGH",
+  nhs_3: "SCORE!",
+  beat_other: "BEAT {0} BY {1}",
+  beat_self: "BEAT YOUR OWN RECORD BY {0}",
+  first_on_board: "FIRST ON THE BOARD",
+  tap_continue: "TAP TO CONTINUE",
+  saved_rank: "SAVED · {0}",
+  saved_pb: "PERSONAL BEST · {0}",
 };
 function t(key, ...args) {
   let s = STRINGS[key] != null ? STRINGS[key] : key;
@@ -301,6 +400,7 @@ const API = `https://api.github.com/repos/${REPO}/contents`;
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  remove(k) { try { localStorage.removeItem(k); } catch (e) {} },
 };
 
 function loadCache() {
@@ -430,12 +530,16 @@ function compareRuns(a, b) {
     || a.id.localeCompare(b.id);
 }
 
+// Games on active platforms by `sort` ascending; empty or non-numeric sort comes last, in CSV order.
 function activeGames() {
-  const active = DB.games.filter(g => DB.platformById[g.platform_id] && DB.platformById[g.platform_id].active);
-  const order = g => DB.platformById[g.platform_id].sort;
-  return active.sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
+  const rank = g => /^-?\d+$/.test(g.sort) ? Number(g.sort) : Infinity;
+  const live = DB.games.map((g, i) => [g, i]).filter(([g]) => DB.platformById[g.platform_id] && DB.platformById[g.platform_id].active);
+  return live.sort((a, b) => (rank(a[0]) - rank(b[0])) || a[1] - b[1]).map(x => x[0]);
 }
 function activePlatforms() { return DB.platforms.filter(p => p.active).sort((a, b) => a.sort - b.sort); }
+function iconKey(game) { return ICONS.includes(game.icon) ? game.icon : "cart"; }
+function iconSvg(game) { return `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${iconKey(game)}"/></svg>`; }
+function playerName(id) { return (DB.playerById[id] || { name: String(id).toUpperCase() }).name; }
 
 function ordinal(n) {
   const mod100 = n % 100;
@@ -446,11 +550,12 @@ function padWidth(runs) { return Math.max(MIN_PAD, ...runs.map(r => String(r.val
 function padScore(value, width) { return String(value).padStart(width, "0"); }
 
 /* ============================================================
-   Routing: #/play (default), #/boards, #/boards/<game_id>, #/player/<id>.
-   Filters live in the hash query: ?platform=nes&player=jam
+   Routing: #/ front page, #/boards/<game_id> front page on that game,
+   #/boards all-games list, #/player/<id>, #/play (legacy, becomes #/).
+   Swiping never changes the hash.
    ============================================================ */
 function parseHash() {
-  const raw = location.hash.replace(/^#/, "") || "/play";
+  const raw = location.hash.replace(/^#/, "") || "/";
   const [path, query = ""] = raw.split("?");
   const decode = seg => { try { return decodeURIComponent(seg); } catch (e) { return seg; } };
   return { parts: path.split("/").filter(Boolean).map(decode), q: new URLSearchParams(query) };
@@ -462,6 +567,30 @@ function hashFor(path, q) {
   const segs = [].concat(path).map(encodeURIComponent).join("/");
   return "#/" + segs + (s ? "?" + s : "");
 }
+
+/* ============================================================
+   State
+   ============================================================ */
+const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const FRONT = {
+  gameId: null,        // the board on screen; kept in memory so back-navigation returns to it
+  deepApplied: null,   // the #/boards/<id> hash already applied, so going "back" doesn't reset the board
+  fresh: null,         // score id to highlight after a save
+  dir: 0,              // last swipe direction, for the board-in animation
+};
+// Add-score sheet. The form state lives here, not in the DOM, so a background re-render
+// cannot wipe a half-typed score.
+const PLAY = {
+  open: false,
+  playerId: null, newInitials: null,
+  value: "", date: "", note: "", more: false,
+  screen: "form",                 // "form" or "initials"
+  slots: ["A", "A", "A"], cur: 0, // initials entry: letters and the next slot to type into
+  taken: new Set(),               // initials the Worker said are taken
+  saveId: null,                   // reused for retries so a double save is impossible
+  unsure: null,                   // a save whose reply was lost: { id, game_id, player_id }
+  busy: false, status: "", error: "", badField: "",
+};
 
 /* ============================================================
    Views
@@ -477,24 +606,27 @@ function platformTag(platform) {
   const color = /^#[0-9a-f]{3,8}$/i.test(platform.color) ? platform.color : "#4fd8ff";
   return `<span class="tag" style="color:${color}">${esc(platform.short)}</span>`;
 }
-function frame(inner, { fixed = false } = {}) {
-  app.className = fixed ? "fixed" : "";
-  const onPlay = (parseHash().parts[0] || "play") === "play";
-  const nav = onPlay ? `<a href="#/boards">${t("nav_boards")}</a>` : `<a href="#/play">${t("nav_play")}</a>`;
-  app.innerHTML = `<div class="top"><a class="brand g-red" href="#/play">${t("brand")}</a><nav class="nav label">${nav}</nav></div>` + inner;
+function topBar() {
+  return `<div class="top"><a class="logo-link" href="#/" aria-label="${t("brand")}"><span class="logo" aria-hidden="true"><span class="l">${t("logo_a")}</span><span class="coin"></span><span class="l">${t("logo_b")}</span></span></a>
+    <a class="all label" href="#/boards">${t("all")}</a></div>`;
 }
-function chip(label, href, on, aria) {
-  return `<a class="chip${on ? " on" : ""}" href="${esc(href)}"${on ? ' aria-current="true"' : ""}${aria ? ` aria-label="${esc(aria)}"` : ""}>${esc(label)}</a>`;
+function frame(inner) {
+  app.className = "page";
+  app.removeAttribute("style");
+  app.innerHTML = topBar() + inner;
+}
+function chip(label, href, on) {
+  return `<a class="chip${on ? " on" : ""}" href="${esc(href)}"${on ? ' aria-current="true"' : ""}>${esc(label)}</a>`;
 }
 
 function renderStatus() {
   if (loadFailed) {
-    frame(`<div class="status"><div class="g-red">${t("load_error")}</div>
+    frame(`<div class="main"><div class="status"><div class="g-red">${t("load_error")}</div>
       <div class="label" style="margin-top:8px">${t("load_error_hint")}</div>
-      <button class="btn" id="retry">${t("retry")}</button></div>`);
+      <button class="btn" id="retry">${t("retry")}</button></div></div>`);
     document.getElementById("retry").onclick = () => { loadFailed = false; render(); refresh(); };
   } else {
-    frame(`<div class="status g-cyan">${t("loading")}</div>`);
+    frame(`<div class="main"><div class="status g-cyan">${t("loading")}</div></div>`);
   }
 }
 
@@ -506,9 +638,9 @@ function renderBoardsList(q) {
   const rows = games.map(g => {
     const top = (DB.boards[g.id] || [])[0];
     const best = top
-      ? `<span>${padScore(top.value, padWidth(DB.boards[g.id]))}</span><span>${esc((DB.playerById[top.player_id] || { name: top.player_id }).name)}</span>`
+      ? `<span>${padScore(top.value, padWidth(DB.boards[g.id]))}</span><span>${esc(playerName(top.player_id))}</span>`
       : `<span class="label">${t("no_scores")}</span>`;
-    return `<a class="game" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id], { platform: platformId }))}">
+    return `<a class="game" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id]))}">
       ${platformTag(DB.platformById[g.platform_id])}<div class="name g-game">${esc(g.title)}</div>
       <div class="best">${best}</div></a>`;
   }).join("");
@@ -520,52 +652,6 @@ function renderBoardsList(q) {
     ${rows || `<div class="status label">${t("no_games")}</div>`}
     ${playerChips ? `<div class="section g-white">${t("players")}</div><div class="chips">${playerChips}</div>` : ""}
   </div>`);
-}
-
-function renderBoard(gameId, q) {
-  const game = DB.gameById[gameId];
-  const platform = game && DB.platformById[game.platform_id];
-  if (!game || !platform || !platform.active) return renderNotFound();
-
-  const platformId = q.get("platform") || "";
-  const playerId = q.get("player") || "";
-  let cycle = activeGames().filter(g => !platformId || g.platform_id === platformId);
-  if (!cycle.some(g => g.id === game.id)) cycle = activeGames();
-  const i = cycle.findIndex(g => g.id === game.id);
-  const link = g => hashFor(["boards", g.id], { platform: platformId, player: playerId });
-  const prev = cycle[(i - 1 + cycle.length) % cycle.length];
-  const next = cycle[(i + 1) % cycle.length];
-
-  const runs = DB.boards[game.id] || [];
-  const width = padWidth(runs);
-  const rows = runs.map((r, n) => {
-    const cls = n === 0 ? "first" : n < 10 ? "top10" : "rest";
-    const mine = playerId && r.player_id === playerId;
-    const name = (DB.playerById[r.player_id] || { name: r.player_id }).name;
-    return `<tr class="${cls}${mine ? " hl" : ""}"${mine ? ' aria-current="true"' : ""}>
-      <td class="rank">${ordinal(n + 1)}</td><td>${padScore(r.value, width)}</td>
-      <td><a href="${esc(hashFor(["player", r.player_id]))}">${esc(name)}</a></td></tr>`;
-  }).join("");
-
-  const playerChips = DB.players.slice().sort((a, b) => a.name.localeCompare(b.name))
-    .map(p => chip(p.name, hashFor(["boards", game.id], { platform: platformId, player: p.id === playerId ? "" : p.id }), p.id === playerId)).join("");
-
-  frame(`<div class="head center" style="${themeStyle(game)}">
-      <div style="margin-top:4px">${platformTag(platform)}</div>
-      <div class="g-game" style="margin-top:6px">${esc(game.title)}</div>
-      <div class="g-white" style="margin-top:10px">${t("high_scores")}</div>
-      <div class="ctrl label">
-        <a href="${esc(link(prev))}" aria-label="${t("aria_prev_game")}">${t("prev")}</a>
-        <span>${t("game_n", i + 1, cycle.length)}</span>
-        <a href="${esc(link(next))}" aria-label="${t("aria_next_game")}">${t("next")}</a>
-      </div>
-      <div class="chips chips-row" role="group" aria-label="${t("aria_filter_player")}">${playerChips}</div>
-    </div>
-    <div class="main">
-      ${runs.length ? `<table class="board"><thead><tr><th></th><th class="g-cyan">${t("col_score")}</th><th class="g-cyan">${t("col_name")}</th></tr></thead>
-        <tbody>${rows}</tbody></table>` : `<div class="status label">${t("no_scores")}</div>`}
-    </div>
-    <div class="foot"><a class="btn blink" href="${esc(hashFor("play", { game: game.id }))}">${t("insert_coin")}</a></div>`, { fixed: true });
 }
 
 function renderPlayer(playerId) {
@@ -581,13 +667,13 @@ function renderPlayer(playerId) {
     return idx < 0 ? null : { game: DB.gameById[gid], run: board[idx], rank: idx + 1, width: padWidth(board) };
   }).filter(Boolean).sort((a, b) => a.game.title.localeCompare(b.game.title));
 
-  const bestHtml = bestRows.map(b => `<a class="run" style="${themeStyle(b.game)}" href="${esc(hashFor(["boards", b.game.id], { player: playerId }))}">
+  const bestHtml = bestRows.map(b => `<a class="run" style="${themeStyle(b.game)}" href="${esc(hashFor(["boards", b.game.id]))}">
       <span class="t">${esc(b.game.title)}</span><span class="v">${padScore(b.run.value, b.width)}<small>${ordinal(b.rank)}</small></span></a>`).join("");
 
   const newest = mine.slice().sort((a, b) => b.played_at.localeCompare(a.played_at) || (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
   const runsHtml = newest.map(s => {
     const g = DB.gameById[s.game_id];
-    return `<a class="run" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id], { player: playerId }))}">
+    return `<a class="run" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id]))}">
       <span class="t">${esc(g.title)}<small>${esc(s.played_at)}</small></span><span class="v">${s.value}</span></a>`;
   }).join("");
 
@@ -600,65 +686,154 @@ function renderPlayer(playerId) {
 }
 
 function renderNotFound() {
-  frame(`<div class="status"><div class="g-red">${t("not_found")}</div><a class="btn" href="#/boards">${t("back")}</a></div>`);
+  frame(`<div class="main"><div class="status"><div class="g-red">${t("not_found")}</div><a class="btn" href="#/boards">${t("back")}</a></div></div>`);
 }
-/* ============================================================
-   PLAY: add a score. Form state lives in PLAY (not in the DOM), so a background
-   re-render cannot wipe a half-typed score.
-   ============================================================ */
-const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const PLAY = {
-  gameId: null, playerId: null, newInitials: null,
-  value: "", date: "", note: "", more: false,
-  screen: "form",                 // "form" or "initials"
-  slots: ["A", "A", "A"], cur: 0, // initials entry: letters and the next slot to type into
-  taken: new Set(),               // initials the Worker said are taken
-  saveId: null,                   // reused for retries so a double save is impossible
-  busy: false, status: "", error: "", badField: "", notice: "",
-};
 
-function lsJson(key, fallback) {
-  try { const v = JSON.parse(LS.get(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
+/* ---------- front page: tab strip, dots, bezel board ---------- */
+// The newest score (counting pending rows) decides the first board on a fresh load.
+function mostRecentGameId() {
+  const live = new Set(activeGames().map(g => g.id));
+  let best = null, bestAt = -1;
+  DB.scores.forEach(s => {
+    const at = Date.parse(s.created_at) || 0;
+    if (live.has(s.game_id) && at >= bestAt) { best = s.game_id; bestAt = at; }
+  });
+  return best || (activeGames()[0] || {}).id || null;
 }
-function deviceId() {
-  let id = LS.get("hs_device");
-  if (!id) {
-    id = "d_" + (crypto.randomUUID ? crypto.randomUUID() : randomChars(24, "abcdef0123456789"));
-    LS.set("hs_device", id);
+function ensureFrontGame() {
+  const games = activeGames();
+  if (!games.some(g => g.id === FRONT.gameId)) FRONT.gameId = mostRecentGameId();
+}
+
+// Circular offset of tab i from the current one. With 2 games the other one is always "next".
+function tabOffset(i, cur, n) {
+  let d = (((i - cur) % n) + n) % n;
+  if (d > n / 2) d -= n;
+  return d;
+}
+function updateStrip() {
+  const games = activeGames(), n = games.length, cur = games.findIndex(g => g.id === FRONT.gameId);
+  app.querySelectorAll(".tab").forEach((el, i) => {
+    const d = tabOffset(i, cur, n), far = Math.abs(d) > 1;
+    el.classList.toggle("on", d === 0);
+    el.classList.toggle("far", far);
+    el.style.setProperty("--dx", Math.sign(d) * NEIGHBOUR_DX + "px");
+    el.tabIndex = d === 0 ? 0 : -1;                       // neighbours stay tappable but are not in the tab order
+    el.setAttribute("aria-hidden", d === 0 ? "false" : "true");
+    if (d === 0) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current");
+  });
+  const prev = app.querySelector("[data-act=prev]"), next = app.querySelector("[data-act=next]");
+  if (prev && next && cur >= 0) {
+    prev.setAttribute("aria-label", t("aria_prev_game", games[(cur - 1 + n) % n].title));
+    next.setAttribute("aria-label", t("aria_next_game", games[(cur + 1) % n].title));
   }
-  return id;
+  app.querySelectorAll(".dot").forEach((el, i) => {
+    el.classList.toggle("on", i === cur);
+    if (i === cur) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current");
+  });
 }
-function randomChars(n, alphabet) {
-  const bytes = crypto.getRandomValues(new Uint8Array(n));
-  return Array.from(bytes, b => alphabet[b % alphabet.length]).join("");
+
+function boardRowsHtml(runs) {
+  const width = padWidth(runs);
+  return runs.map((r, n) => {
+    const cls = n === 0 ? "g-yellow" : n < 10 ? "g-cyan" : "rest";
+    const fresh = r.id === FRONT.fresh ? " fresh" : "";
+    return `<a class="tr ${cls}${fresh}" href="${esc(hashFor(["player", r.player_id]))}" data-id="${esc(r.id)}">
+      <span>${ordinal(n + 1)}</span><span>${padScore(r.value, width)}</span><span>${esc(playerName(r.player_id))}</span></a>`;
+  }).join("");
 }
-function newScoreId() { return "s_" + randomChars(10, "abcdefghijklmnopqrstuvwxyz0123456789"); }
+
+// Fills the bezel for the current game. Keeps the scroll position if it is the same game.
+function fillBoard(sameGameTop) {
+  const game = DB.gameById[FRONT.gameId];
+  const bezel = app.querySelector(".bezel"), scroller = app.querySelector(".scroll");
+  if (!game || !bezel || !scroller) return;
+  const runs = DB.boards[game.id] || [];
+  const keepTop = sameGameTop != null ? sameGameTop : scroller.dataset.game === game.id ? scroller.scrollTop : 0;
+  const scoreW = Math.max(98, padWidth(runs) * 14);
+  bezel.style.setProperty("--score-w", scoreW + "px");
+  bezel.style.setProperty("--rank-w", (runs.length >= 100 ? 72 : 58) + "px");
+  scroller.dataset.game = game.id;
+  scroller.innerHTML = runs.length ? boardRowsHtml(runs) : `<div class="empty label">${t("no_scores")}</div>`;
+  scroller.scrollTop = keepTop;
+  const fresh = FRONT.fresh && scroller.querySelector(".tr.fresh");
+  if (fresh) {
+    scroller.scrollTop = fresh.offsetTop - scroller.clientHeight / 2 + fresh.offsetHeight / 2;
+    if (!celebrationOpen()) startFreshTimer();
+  }
+}
+// The highlight fades 4 s after it is first visible: right away, or once the NEW HIGH SCORE screen is closed.
+let freshTimer = null;
+function startFreshTimer() {
+  const id = FRONT.fresh;
+  clearTimeout(freshTimer);
+  freshTimer = setTimeout(() => {
+    if (FRONT.fresh === id) FRONT.fresh = null;
+    const row = app.querySelector(`.tr[data-id="${CSS.escape(id)}"]`);
+    if (row) row.classList.remove("fresh");
+  }, FRESH_MS);
+}
+
+function renderFront() {
+  ensureFrontGame();
+  const games = activeGames();
+  const game = DB.gameById[FRONT.gameId];
+  if (!game) {
+    frame(`<div class="main"><div class="status label">${t("no_games")}</div></div>`);
+    return;
+  }
+  const oldScroll = app.querySelector(".scroll");
+  const keepTop = oldScroll && oldScroll.dataset.game === game.id ? oldScroll.scrollTop : 0;
+  const tabs = games.map(g => `<button class="tab" style="${themeStyle(g)}" data-act="goto" data-id="${esc(g.id)}">${iconSvg(g)}<span class="g-game lbl">${esc(g.title)}</span></button>`).join("");
+  const dots = games.map(() => `<span class="dot">●</span>`).join("");
+  const single = games.length < 2 ? " disabled" : "";
+  app.className = "front";
+  app.setAttribute("style", themeStyle(game));
+  app.innerHTML = topBar() + `
+    <div class="tabs">
+      <button class="arr g-cyan" data-act="prev"${single}>${t("prev")}</button>
+      <div class="strip">${tabs}</div>
+      <button class="arr g-cyan" data-act="next"${single}>${t("next")}</button>
+    </div>
+    <div class="dots" aria-hidden="true">${dots}</div>
+    <div class="bezel">
+      <h3 class="center g-white">${t("high_scores")}</h3>
+      <div class="thead g-cyan"><span></span><span>${t("col_score")}</span><span>${t("col_name")}</span></div>
+      <div class="scroll"></div>
+    </div>
+    <div class="foot"><button class="btn" data-act="openSheet">${t("add_score")}</button></div>
+    ${PLAY.open ? (PLAY.screen === "initials" ? initialsHtml() : sheetHtml(game)) : ""}`;
+  updateStrip();
+  fillBoard(keepTop);
+  if (PLAY.open) app.querySelectorAll(".top,.tabs,.dots,.bezel,.foot").forEach(el => { el.inert = true; });
+}
+
+// Moving between boards: update in place so the strip and the frame colour transition.
+function setGame(dir) {
+  if (!app.classList.contains("front")) return render();
+  const game = DB.gameById[FRONT.gameId];
+  FRONT.dir = dir || 0;
+  app.setAttribute("style", themeStyle(game));
+  updateStrip();
+  fillBoard();
+  const bezel = app.querySelector(".bezel");
+  bezel.style.setProperty("--from", FRONT.dir * 16 + "px");
+  bezel.classList.remove("swap");
+  void bezel.offsetWidth;
+  bezel.classList.add("swap");
+}
+function go(delta) {
+  const games = activeGames(), n = games.length;
+  if (n < 2) return;
+  const i = games.findIndex(g => g.id === FRONT.gameId);
+  FRONT.gameId = games[(i + delta + n) % n].id;
+  setGame(delta);
+}
+
+/* ---------- add-score sheet ---------- */
+function tomorrow() { return today(new Date(Date.now() + 86400000)); }
 function today(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-// Any edit starts a new save attempt, so the next SAVE gets a fresh id and no stale error.
-// Editing only the date or note keeps the id, so a retry after a lost reply stays idempotent.
-function touch({ keepId = false } = {}) {
-  if (!keepId) PLAY.saveId = null;
-  PLAY.status = ""; PLAY.error = ""; PLAY.badField = ""; PLAY.notice = "";
-}
-function tomorrow() { return today(new Date(Date.now() + 86400000)); }
-
-function recentGameIds() {
-  const ok = new Set(activeGames().map(g => g.id));
-  return lsJson("hs_recent_games", []).filter(id => ok.has(id)).slice(0, RECENT_MAX);
-}
-// This device's recent games, then the most recently played overall, then A-Z by platform.
-function orderedGames() {
-  const all = activeGames();
-  const mine = recentGameIds().map(id => DB.gameById[id]);
-  const latest = {};
-  DB.scores.forEach(s => { latest[s.game_id] = Math.max(latest[s.game_id] || 0, Date.parse(s.created_at) || 0); });
-  const rest = all.filter(g => !mine.includes(g));
-  const played = rest.filter(g => latest[g.id]).sort((a, b) => latest[b.id] - latest[a.id]);
-  const unplayed = rest.filter(g => !latest[g.id]);
-  return mine.concat(played, unplayed);
 }
 // Last-used player first, then by number of scores.
 function orderedPlayers() {
@@ -669,56 +844,47 @@ function orderedPlayers() {
     (b.id === last) - (a.id === last) || (count[b.id] || 0) - (count[a.id] || 0) || a.name.localeCompare(b.name));
 }
 
-function renderPlay(q) {
-  const wanted = q.get("game");
-  if (wanted && DB.gameById[wanted]) {
-    PLAY.gameId = wanted; touch();
-    history.replaceState(null, "", location.pathname + location.search + "#/play");
-  }
-  const games = orderedGames();
-  if (!games.some(g => g.id === PLAY.gameId)) PLAY.gameId = games.length ? games[0].id : null;
-  if (PLAY.screen === "initials") return renderInitials();
-
-  const game = DB.gameById[PLAY.gameId];
-  const gameBox = game
-    ? `<div class="box g-game" style="${themeStyle(game)}">${esc(DB.platformById[game.platform_id].short)} · ${esc(game.title)}</div>`
-    : `<div class="box label">${t("no_games")}</div>`;
-  const recent = recentGameIds().map(id => DB.gameById[id]);
-  const recentHtml = recent.length
-    ? `<div class="label" style="margin-top:8px">${t("recent")}</div><div class="chips">${recent.map(g =>
-        `<button class="chip${g.id === PLAY.gameId ? " on" : ""}" data-act="pickGame" data-id="${esc(g.id)}">${esc(g.title)}</button>`).join("")}</div>`
-    : "";
-  const list = games.map(g => `<button class="pick${g.id === PLAY.gameId ? " on" : ""}" style="${themeStyle(g)}" data-act="pickGame" data-id="${esc(g.id)}"
-      aria-pressed="${g.id === PLAY.gameId}">${platformTag(DB.platformById[g.platform_id])}<span>${esc(g.title)}</span></button>`).join("");
-
-  const playerChips = [];
-  if (PLAY.newInitials) playerChips.push(`<button class="chip on" data-act="newPlayer">${esc(PLAY.newInitials)}</button>`);
-  orderedPlayers().forEach(p => playerChips.push(
+function sheetHtml(game) {
+  const chips = [];
+  if (PLAY.newInitials) chips.push(`<button class="chip on" data-act="newPlayer">${esc(PLAY.newInitials)}</button>`);
+  orderedPlayers().forEach(p => chips.push(
     `<button class="chip${p.id === PLAY.playerId && !PLAY.newInitials ? " on" : ""}" data-act="pickPlayer" data-id="${esc(p.id)}">${esc(p.name)}</button>`));
-  playerChips.push(`<button class="chip new" data-act="newPlayer">${t("new_player")}</button>`);
+  chips.push(`<button class="chip new" data-act="newPlayer">${t("new_player")}</button>`);
 
   const label = PLAY.busy ? t("saving") : PLAY.status === "busy" ? t("busy_retry") : PLAY.status === "offline" ? t("offline_retry") : t("save");
+  const bad = f => PLAY.badField === f ? ' bad" aria-invalid="true' : "";
   const more = PLAY.more
-    ? `<div class="more-box"><label for="date">${t("date")}</label><input id="date" class="field${PLAY.badField === "played_at" ? " bad" : ""}" type="date" min="1985-01-01" max="${tomorrow()}" value="${esc(PLAY.date || today())}"${PLAY.badField === "played_at" ? ' aria-invalid="true"' : ""}>
-       <label for="note">${t("note")}</label><input id="note" class="field${PLAY.badField === "note" ? " bad" : ""}" type="text" maxlength="140" value="${esc(PLAY.note)}"${PLAY.badField === "note" ? ' aria-invalid="true"' : ""}></div>`
+    ? `<div class="more-box"><label for="date">${t("date")}</label><input id="date" class="field${bad("played_at")}" type="date" min="1985-01-01" max="${tomorrow()}" value="${esc(PLAY.date || today())}">
+       <label for="note">${t("note")}</label><input id="note" class="field${bad("note")}" type="text" maxlength="140" value="${esc(PLAY.note)}"></div>`
     : "";
+  return `<div class="shade" data-act="cancel"></div>
+    <div class="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(t("add_score_title") + game.title)}" style="${themeStyle(game)}">
+      <div class="g-white ttl">${t("add_score_title")}<span class="g-game">${esc(game.title)}</span></div>
+      <div class="g-cyan lbl">${t("step_player")}</div>
+      <div class="chips">${chips.join("")}</div>
+      <div class="g-yellow">${t("step_score")}</div>
+      <input id="score" class="field${bad("value")}" type="text" inputmode="numeric" autocomplete="off" value="${esc(PLAY.value)}" aria-label="${t("step_score")}">
+      <button class="more" data-act="toggleMore" aria-expanded="${PLAY.more}">${t("more")}</button>${more}
+      ${PLAY.error ? `<div class="err g-red" role="alert">${esc(PLAY.error)}</div>` : ""}
+      <button class="btn" id="save" data-act="save"${PLAY.busy ? " disabled" : ""}>${label}</button>
+      <button class="btn ghost" data-act="cancel">${t("cancel")}</button>
+    </div>`;
+}
 
-  frame(`<div class="main">
-    <div class="g-white" style="margin-top:8px">${t("play_title")}</div>
-    <div class="step g-red">${t("step_game")}</div>
-    ${gameBox}${recentHtml}
-    <div class="picklist" role="group" aria-label="${t("aria_pick_game")}">${list}
-      <button class="pick label" data-act="addGame">${t("add_game")}</button></div>
-    ${PLAY.notice ? `<div class="label" role="status" style="margin-top:6px">${esc(PLAY.notice)}</div>` : ""}
-    <div class="step g-cyan">${t("step_player")}</div>
-    <div class="chips">${playerChips.join("")}</div>
-    <div class="step g-yellow">${t("step_score")}</div>
-    <input id="score" class="field big${PLAY.badField === "value" ? " bad" : ""}" type="text" inputmode="numeric" autocomplete="off"
-      value="${esc(PLAY.value)}" aria-label="${t("step_score")}"${PLAY.badField === "value" ? ' aria-invalid="true"' : ""}>
-    <button class="more" data-act="toggleMore" aria-expanded="${PLAY.more}">${t("more")}</button>${more}
-    ${PLAY.error ? `<div class="err g-red" role="alert">${esc(PLAY.error)}</div>` : ""}
-    <div style="margin-top:18px"><button class="btn" id="save" data-act="save"${PLAY.busy ? " disabled" : ""}>${label}</button></div>
-  </div>`);
+function openSheet() {
+  PLAY.open = true; PLAY.screen = "form"; FOCUS_NEXT = "sheet";
+  const last = LS.get("hs_last_player");
+  if (!PLAY.playerId && !PLAY.newInitials && last && DB.playerById[last]) PLAY.playerId = last;
+  touch();
+  render();
+}
+function closeSheet() { PLAY.open = false; PLAY.screen = "form"; FOCUS_NEXT = "open"; render(); }
+
+// Any edit starts a new save attempt, so the next SAVE gets a fresh id and no stale error.
+// Editing only the date or note keeps the id, so a retry after a lost reply stays idempotent.
+function touch({ keepId = false } = {}) {
+  if (!keepId) PLAY.saveId = null;
+  PLAY.status = ""; PLAY.error = ""; PLAY.badField = "";
 }
 
 /* ---- initials entry (three slots) ---- */
@@ -727,15 +893,15 @@ function initialsTaken() {
   const text = initialsText();
   return !!DB.playerById[text.toLowerCase()] || PLAY.taken.has(text);
 }
-function renderInitials() {
+function initialsHtml() {
   const taken = initialsTaken();
   const active = Math.min(PLAY.cur, 2);
   const slots = PLAY.slots.map((c, i) => `<div class="slot ${i === active ? "cur" : "g-yellow"}">
       <button data-act="slotUp" data-i="${i}" aria-label="${t("aria_up")}">${t("up")}</button>
       <button class="ch" data-act="focusInit">${esc(c)}</button>
       <button data-act="slotDown" data-i="${i}" aria-label="${t("aria_down")}">${t("down")}</button></div>`).join("");
-  frame(`<div class="main center">
-    <div class="g-white" style="margin-top:30px;font-size:13px">${t("enter_your")}</div>
+  return `<div class="init" role="dialog" aria-modal="true" aria-label="${t("aria_initials")}">
+    <div class="g-white" style="margin-top:40px;font-size:13px">${t("enter_your")}</div>
     <div class="g-white" style="font-size:13px">${t("initials")}</div>
     <div class="initials" role="group">${slots}</div>
     <input id="initials-in" class="hidden-in" type="text" autocomplete="off" autocapitalize="characters" aria-label="${t("initials")}">
@@ -744,7 +910,7 @@ function renderInitials() {
       : `<div class="label">${t("tap_hint")}</div>`}
     <div style="margin-top:30px"><button class="btn" data-act="initOk"${taken ? " disabled" : ""}>${t("ok")}</button></div>
     <button class="chip" data-act="initBack" style="margin-top:14px">${t("back_short")}</button>
-  </div>`);
+  </div>`;
 }
 function typeChar(ch) {
   if (PLAY.cur >= 3) return;
@@ -765,9 +931,25 @@ function stepSlot(i, delta) {
   render();
 }
 
-/* ---- saving ---- */
+/* ---- saving (unchanged from M2) ---- */
+function lsJson(key, fallback) {
+  try { const v = JSON.parse(LS.get(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
+}
+function deviceId() {
+  let id = LS.get("hs_device");
+  if (!id) {
+    id = "d_" + (crypto.randomUUID ? crypto.randomUUID() : randomChars(24, "abcdef0123456789"));
+    LS.set("hs_device", id);
+  }
+  return id;
+}
+function randomChars(n, alphabet) {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return Array.from(bytes, b => alphabet[b % alphabet.length]).join("");
+}
+function newScoreId() { return "s_" + randomChars(10, "abcdefghijklmnopqrstuvwxyz0123456789"); }
+
 function validateForm() {
-  if (!PLAY.gameId) return { key: "err_pick_game" };
   if (!PLAY.playerId && !PLAY.newInitials) return { key: "err_pick_player" };
   if (!/^\d{1,10}$/.test(PLAY.value)) return { key: "err_score", field: "value" };
   return null;
@@ -775,7 +957,7 @@ function validateForm() {
 function buildScoreBody() {
   return {
     id: PLAY.saveId,
-    game_id: PLAY.gameId,
+    game_id: FRONT.gameId,
     player_id: PLAY.newInitials ? null : PLAY.playerId,
     new_player: PLAY.newInitials ? { initials: PLAY.newInitials } : null,
     value: Number(PLAY.value),
@@ -821,7 +1003,7 @@ async function alreadySaved(unsure) {
   PLAY.busy = false;
   const found = DB.scores.some(s => s.id === unsure.id);
   PLAY.unsure = null;
-  if (found) finishSaved(unsure.game_id, unsure.player_id); else render();
+  if (found) finishSaved(unsure.game_id, unsure.player_id, unsure.id, null); else render();
   return found;
 }
 
@@ -829,19 +1011,24 @@ function scoreSaved(data) {
   const score = data.score;
   if (data.player && !DB.playerById[data.player.id]) addPending("players", data.player);
   addPending("scores", score);
-  finishSaved(score.game_id, score.player_id);
+  finishSaved(score.game_id, score.player_id, score.id, data);
 }
 
-function finishSaved(gameId, playerId) {
+// Closes the sheet, shows the new row, and gives the reward: the NEW HIGH SCORE screen for a
+// record, otherwise a toast.
+function finishSaved(gameId, playerId, scoreId, data) {
   PLAY.unsure = null;
-  const score = { game_id: gameId, player_id: playerId };
-  LS.set("hs_recent_games", JSON.stringify([score.game_id].concat(recentGameIds().filter(id => id !== score.game_id)).slice(0, RECENT_MAX)));
-  LS.set("hs_last_player", score.player_id);
-  PLAY.playerId = score.player_id; PLAY.newInitials = null;
+  LS.set("hs_last_player", playerId);
+  PLAY.playerId = playerId; PLAY.newInitials = null;
   PLAY.value = ""; PLAY.note = ""; PLAY.more = false; PLAY.date = "";
   touch();
+  PLAY.open = false; PLAY.screen = "form";
   if (FILES_NOW) DB = buildDb(FILES_NOW) || DB;
-  location.hash = hashFor(["boards", score.game_id], { player: score.player_id });
+  FRONT.gameId = gameId; FRONT.fresh = scoreId;
+  if (data && data.is_record) showCelebration(data);   // before render, so the highlight waits for it to close
+  else FOCUS_NEXT = "open";
+  render();
+  if (data && !data.is_record) showToast(t(data.is_personal_best ? "saved_pb" : "saved_rank", ordinal(data.rank)));
 }
 
 function scoreFailed(status, data, body) {
@@ -849,7 +1036,7 @@ function scoreFailed(status, data, body) {
   else if (status === 409 && data.error === "initials_taken" && body.new_player) {
     const initials = body.new_player.initials.toUpperCase();
     PLAY.taken.add(initials);
-    PLAY.slots = initials.split(""); PLAY.cur = 3; PLAY.screen = "initials"; PLAY.newInitials = null;
+    PLAY.slots = initials.split(""); PLAY.cur = 3; PLAY.screen = "initials"; PLAY.newInitials = null; FOCUS_NEXT = "init";
     PLAY.saveId = null;
   } else if (status === 400 && data.error === "invalid_field") {
     PLAY.badField = data.field || "";
@@ -859,12 +1046,65 @@ function scoreFailed(status, data, body) {
   render();
 }
 
-/* ---- events (delegated, so re-rendering never loses a handler) ---- */
+/* ---------- toast and NEW HIGH SCORE ---------- */
+let toastTimer = null;
+function showToast(text) {
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.classList.remove("show"); el.textContent = ""; }, TOAST_MS);
+}
+
+function celebrationOpen() { return !!document.getElementById("celebrate"); }
+function showCelebration(data) {
+  const game = DB.gameById[data.score.game_id];
+  if (!game) return;
+  const prev = data.previous_record;
+  const beat = !prev ? t("first_on_board")
+    : prev.player_id === data.score.player_id ? t("beat_self", data.margin)
+    : t("beat_other", prev.name, data.margin);
+  const el = document.createElement("div");
+  el.id = "celebrate"; el.className = "celebrate";
+  el.setAttribute("role", "alertdialog"); el.setAttribute("aria-modal", "true"); el.tabIndex = -1;
+  el.setAttribute("aria-labelledby", "cel-title"); el.setAttribute("aria-describedby", "cel-beat");
+  el.setAttribute("style", themeStyle(game));
+  el.dataset.act = "closeCel";
+  el.innerHTML = `<div id="cel-title" class="nhs g-yellow blink"><span style="display:block">${t("nhs_1")}</span> <span style="display:block">${t("nhs_2")}</span> <span style="display:block">${t("nhs_3")}</span></div>
+    <div style="margin-top:28px"><svg aria-hidden="true"><use href="#i-${iconKey(game)}"/></svg></div>
+    <div class="g-game" style="margin-top:10px">${esc(game.title)}</div>
+    <div class="g-white" style="margin-top:16px;font-size:28px">${esc(data.score.value)}</div>
+    <div class="g-cyan" style="margin-top:10px;font-size:18px">${esc(playerName(data.score.player_id))}</div>
+    <div id="cel-beat" class="g-cyan" style="margin-top:24px">${esc(beat)}</div>
+    <div class="label blink" style="margin-top:40px">${t("tap_continue")}</div>`;
+  document.body.appendChild(el);
+  el.focus();
+}
+function closeCelebration() {
+  const el = document.getElementById("celebrate");
+  if (el) el.remove();
+  if (FRONT.fresh) startFreshTimer();
+  focusTarget("open");
+}
+
+/* ============================================================
+   Events (delegated, so re-rendering never loses a handler)
+   ============================================================ */
 const ACTIONS = {
-  pickGame(d) { PLAY.gameId = d.id; touch(); },
+  prev() { go(-1); return false; },
+  next() { go(1); return false; },
+  goto(d) {
+    const games = activeGames(), n = games.length;
+    const from = games.findIndex(g => g.id === FRONT.gameId), to = games.findIndex(g => g.id === d.id);
+    if (to < 0 || to === from) return false;
+    FRONT.gameId = d.id; setGame(tabOffset(to, from, n));
+    return false;
+  },
+  openSheet() { openSheet(); return false; },
+  cancel() { closeSheet(); return false; },
+  closeCel() { closeCelebration(); return false; },
   pickPlayer(d) { PLAY.playerId = d.id; PLAY.newInitials = null; touch(); },
-  newPlayer() { PLAY.screen = "initials"; PLAY.cur = 0; PLAY.slots = (PLAY.newInitials || "AAA").split(""); if (PLAY.newInitials) PLAY.cur = 3; },
-  addGame() { PLAY.notice = t("coming_soon"); },
+  newPlayer() { PLAY.screen = "initials"; FOCUS_NEXT = "init"; PLAY.cur = 0; PLAY.slots = (PLAY.newInitials || "AAA").split(""); if (PLAY.newInitials) PLAY.cur = 3; },
   toggleMore() { PLAY.more = !PLAY.more; if (PLAY.more && !PLAY.date) PLAY.date = today(); },
   save() { saveScore(); return false; },
   slotUp(d) { stepSlot(Number(d.i), 1); return false; },
@@ -872,15 +1112,16 @@ const ACTIONS = {
   focusInit() { const el = document.getElementById("initials-in"); if (el) el.focus(); return false; },
   initOk() {
     if (initialsTaken()) return false;
-    PLAY.newInitials = initialsText(); PLAY.playerId = null; PLAY.screen = "form"; touch();
+    PLAY.newInitials = initialsText(); PLAY.playerId = null; PLAY.screen = "form"; FOCUS_NEXT = "sheet"; touch();
   },
-  initBack() { PLAY.screen = "form"; },
+  initBack() { PLAY.screen = "form"; FOCUS_NEXT = "sheet"; },
 };
-app.addEventListener("click", e => {
+document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]");
   if (!el || !ACTIONS[el.dataset.act]) return;
   if (ACTIONS[el.dataset.act](el.dataset) !== false) render();
 });
+
 app.addEventListener("input", e => {
   const el = e.target;
   if (el.classList.contains("field")) { el.classList.remove("bad"); el.removeAttribute("aria-invalid"); }
@@ -896,29 +1137,108 @@ app.addEventListener("input", e => {
     for (const ch of typed) typeChar(ch);
   }
 });
+
+function inField(el) { return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName); }
 document.addEventListener("keydown", e => {
-  if (PLAY.screen !== "initials" || (parseHash().parts[0] || "play") !== "play") return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === "Backspace") { e.preventDefault(); typeBack(); return; }
-  if (e.target.id === "initials-in") return;      // its input event handles typing
-  if (/^[a-z0-9]$/i.test(e.key)) { e.preventDefault(); typeChar(e.key); }
+  if (celebrationOpen()) {
+    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); closeCelebration(); }
+    return;
+  }
+  if (PLAY.open && PLAY.screen === "initials") {
+    if (e.key === "Escape") { PLAY.screen = "form"; FOCUS_NEXT = "sheet"; render(); return; }
+    if (e.key === "Backspace") { e.preventDefault(); typeBack(); return; }
+    if (e.target.id === "initials-in") return;      // its input event handles typing
+    if (/^[a-z0-9]$/i.test(e.key)) { e.preventDefault(); typeChar(e.key); }
+    return;
+  }
+  if (PLAY.open) { if (e.key === "Escape") closeSheet(); return; }
+  if (!app.classList.contains("front") || inField(e.target)) return;
+  if (e.key === "ArrowLeft") go(-1);
+  else if (e.key === "ArrowRight") go(1);
 });
 
-function draw() {
-  if (!DB) return renderStatus();
-  const { parts, q } = parseHash();
-  const view = parts[0] || "play";
-  if (view === "boards" && parts[1]) renderBoard(parts[1], q);
-  else if (view === "boards") renderBoardsList(q);
-  else if (view === "player" && parts[1]) renderPlayer(parts[1]);
-  else renderPlay(q);
+// Swipe on the bezel: far enough and mostly horizontal, so vertical scrolling still works.
+let touchStart = null;
+app.addEventListener("touchstart", e => {
+  const bezel = e.target.closest && e.target.closest(".bezel");
+  const x = e.touches[0].clientX, edge = x < SWIPE_EDGE_PX || x > window.innerWidth - SWIPE_EDGE_PX;   // leave iOS back-swipe alone
+  touchStart = bezel && !edge && e.touches.length === 1 ? { x, y: e.touches[0].clientY } : null;
+}, { passive: true });
+app.addEventListener("touchcancel", () => { touchStart = null; }, { passive: true });
+app.addEventListener("touchend", e => {
+  if (!touchStart || PLAY.open || celebrationOpen()) { touchStart = null; return; }
+  const dx = e.changedTouches[0].clientX - touchStart.x, dy = e.changedTouches[0].clientY - touchStart.y;
+  touchStart = null;
+  if (Math.abs(dx) >= SWIPE_MIN_DX && Math.abs(dx) > SWIPE_RATIO * Math.abs(dy)) go(dx < 0 ? 1 : -1);
+}, { passive: true });
+
+// The scrollbar shows only while scrolling. `scroll` does not bubble, so listen in the capture phase.
+const scrollTimers = new WeakMap();
+app.addEventListener("scroll", e => {
+  const el = e.target;
+  if (!el.classList || !el.classList.contains("scroll")) return;
+  el.classList.add("scrolling");
+  clearTimeout(scrollTimers.get(el));
+  scrollTimers.set(el, setTimeout(() => el.classList.remove("scrolling"), SCROLLBAR_MS));
+}, { capture: true, passive: true });
+
+/* ============================================================
+   Render, boot and refresh
+   ============================================================ */
+// #/play is gone: send it to the front page without adding a history entry.
+function normalizeHash() {
+  if ((parseHash().parts[0] || "") === "play") history.replaceState(null, "", location.pathname + location.search + "#/");
 }
 
-// A re-render must not drop focus from a field the user is typing in.
+function draw() {
+  normalizeHash();
+  if (!DB) return renderStatus();
+  const { parts, q } = parseHash();
+  const view = parts[0] || "";
+  if (view === "boards" && !parts[1]) { FRONT.deepApplied = null; return renderBoardsList(q); }
+  if (view === "player" && parts[1]) return renderPlayer(parts[1]);
+  if (view === "boards") {
+    const game = DB.gameById[parts[1]], platform = game && DB.platformById[game.platform_id];
+    if (!platform || !platform.active) return renderNotFound();
+    if (FRONT.deepApplied !== location.hash) { FRONT.gameId = game.id; FRONT.deepApplied = location.hash; }
+  } else if (!view) FRONT.deepApplied = null;
+  renderFront();
+}
+
+// A re-render must not drop focus from a field the user is typing in, or the page scroll position.
+let FOCUS_NEXT = null;   // "sheet", "init" or "open": where focus goes after the next render
+
+function focusTarget(which) {
+  const el = which === "sheet" ? app.querySelector(".sheet")
+    : which === "init" ? document.getElementById("initials-in")
+    : app.querySelector("[data-act=openSheet]");
+  if (el) el.focus({ preventScroll: true });
+}
+
+// Buttons are found again by data-act (and data-id / data-i) after the DOM is rebuilt.
+function focusKey(a) {
+  if (!a || !app.contains(a) || !a.dataset || !a.dataset.act) return null;
+  return { act: a.dataset.act, id: a.dataset.id, i: a.dataset.i };
+}
+function refocusKey(k) {
+  const q = Object.entries({ "data-act": k.act, "data-id": k.id, "data-i": k.i }).filter(([, v]) => v != null)
+    .map(([n, v]) => `[${n}="${CSS.escape(v)}"]`).join("");
+  const el = app.querySelector(q);
+  if (el && !el.disabled) el.focus({ preventScroll: true });
+}
+
 function render() {
   const a = document.activeElement;
   const keep = a && a.id && a.tagName === "INPUT" ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
+  const key = keep ? null : focusKey(a);
+  const main = app.querySelector(".main"), mainTop = main ? main.scrollTop : 0;
   draw();
+  const again = app.querySelector(".main");
+  if (again) again.scrollTop = mainTop;
+  const want = FOCUS_NEXT; FOCUS_NEXT = null;
+  if (want) return focusTarget(want);
+  if (key) refocusKey(key);
   if (!keep) return;
   const el = document.getElementById(keep.id);
   if (!el) return;
@@ -926,11 +1246,8 @@ function render() {
   try { el.setSelectionRange(keep.s, keep.e); } catch (e) {}
 }
 
-/* ============================================================
-   Boot and refresh
-   ============================================================ */
 let FILES_NOW = null;   // last good file set, so DB can be rebuilt after a save
-let lastSig = "";   // concatenated CSV text of what is on screen
+let lastSig = "";       // concatenated CSV text of what is on screen
 function signature(files) { return FILES.map(n => files[n] ? files[n].text : "").join("\u0000"); }
 
 function applyFiles(files) {
@@ -939,11 +1256,7 @@ function applyFiles(files) {
   const db = buildDb(files);
   if (db) { DB = db; FILES_NOW = files; loadFailed = false; lastSig = sig; }
   else if (!DB) loadFailed = true;
-  const main = document.querySelector(".main");
-  const top = main ? main.scrollTop : 0;
   render();
-  const again = document.querySelector(".main");
-  if (again) again.scrollTop = top;
 }
 
 function refresh() {
@@ -958,11 +1271,20 @@ function refreshIfStale() {
   if (Date.now() - lastFetch >= REFETCH_MS) refresh();
 }
 
-window.addEventListener("hashchange", () => { render(); const m = document.querySelector(".fixed .main"); if (m) m.scrollTop = 0; });
+// When the on-screen keyboard shrinks the visual viewport, lift the sheet so SAVE stays visible.
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const lift = () => document.documentElement.style.setProperty("--kb", Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + "px");
+  vv.addEventListener("resize", lift);
+  vv.addEventListener("scroll", lift);
+}
+
+window.addEventListener("hashchange", () => { PLAY.open = false; PLAY.screen = "form"; render(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshIfStale(); });
 window.addEventListener("focus", refreshIfStale);
 
 (function boot() {
+  LS.remove("hs_recent_games");     // the M2 game picker is gone
   const cached = loadCache();
   if (FILES.every(n => cached[n] && cached[n].text != null)) { DB = buildDb(cached); FILES_NOW = cached; lastSig = signature(cached); }
   render();

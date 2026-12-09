@@ -2,7 +2,7 @@
 
 export const COLUMNS = {
   platforms: ["id","name","short","color","sort","active"],
-  games:     ["id","platform_id","title","score_type","theme","notes","created_at"],
+  games:     ["id","platform_id","title","score_type","theme","icon","sort","notes","created_at"],
   players:   ["id","name","created_at"],
   scores:    ["id","game_id","player_id","value","display","played_at","note","device","created_at"],
 };
