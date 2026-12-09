@@ -3,37 +3,45 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HIGHSC0RE design mockup</title>
+<title>HIGHSC0RE design mockup v3</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 shape-rendering=%27crispEdges%27%3E%3Cg fill=%27%23ffcc33%27%3E%3Crect x=%275%27 y=%271%27 width=%276%27 height=%2714%27/%3E%3Crect x=%273%27 y=%272%27 width=%2710%27 height=%2712%27/%3E%3Crect x=%272%27 y=%274%27 width=%2712%27 height=%278%27/%3E%3C/g%3E%3Cg fill=%27%23c98a00%27%3E%3Crect x=%2712%27 y=%274%27 width=%272%27 height=%278%27/%3E%3Crect x=%2711%27 y=%272%27 width=%272%27 height=%272%27/%3E%3Crect x=%2711%27 y=%2712%27 width=%272%27 height=%272%27/%3E%3Crect x=%277%27 y=%274%27 width=%272%27 height=%278%27/%3E%3C/g%3E%3Crect x=%274%27 y=%273%27 width=%272%27 height=%273%27 fill=%27%23fff6b0%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
-  /* Design reference only. The builder uses these tokens and effects in index.html. */
+  /* Design reference v3 (owner feedback 2026-12-09): coin-zero logo (also the favicon), one shared corner radius, auto-hiding scrollbar. The builder matches these tokens and effects. */
   :root{
     --bg:#02030a;
     --cyan:#4fd8ff;   --cyan-glow:#1aa8ff;
     --yellow:#fff04a; --yellow-glow:#ffb800;
-    --red:#ff3b5c;    --red-glow:#ff0040;
     --white:#e8f6ff;
-    --dim:#2a5b7a;
-    /* per-game accent (set from games.csv theme) */
-    --game:#ff3b5c; --game-glow:#ff0040;
+    --label:#6f9fbf;  /* readable secondary text */
+    --dim:#2a5b7a;    /* borders only */
+    --coin:#ffcc33; --coin-dark:#c98a00;
+    --r:10px;         /* one corner radius for every box: board frame, buttons, fields, sheet */
   }
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#111;font-family:'Press Start 2P',monospace;color:var(--cyan);padding:32px 16px;display:flex;flex-direction:column;align-items:center;gap:20px}
-  h1.page{font-family:system-ui,sans-serif;font-size:15px;font-weight:500;color:#999;letter-spacing:.02em}
-  .row-of-phones{display:flex;flex-wrap:wrap;gap:24px;justify-content:center}
-  .phone{width:300px;background:#0b0b10;border:3px solid #24242c;border-radius:30px;padding:12px}
-  .cap{font-family:system-ui,sans-serif;font-size:13px;color:#999;text-align:center;margin-top:10px}
+  /* per-game themes (same keys as index.html THEMES) */
+  .t-sky{--game:#6ad0ff;--game-glow:#1a8cff}
+  .t-red{--game:#ff3b5c;--game-glow:#ff0040}
+  .t-dmg{--game:#9bdc3a;--game-glow:#3f8f10}
+  .t-pink{--game:#ff5fd2;--game-glow:#ff00a8}
 
-  /* ---- the screen: CRT glass, scanlines, vignette, faint stars, flicker ---- */
-  .crt{position:relative;height:580px;border-radius:18px;overflow:hidden;background:var(--bg);padding:22px 16px;
-       font-size:11px;line-height:1.7;animation:flicker 6s infinite}
-  .crt::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;
-       background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.28) 2px 3px)}
-  .crt::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6;
-       background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.65) 100%)}
-  .stars{position:absolute;inset:0;z-index:0;opacity:.55;
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#111;font-family:'Press Start 2P',monospace;color:var(--cyan);padding:32px 16px 60px;display:flex;flex-direction:column;align-items:center;gap:22px}
+  h1.page{font-family:system-ui,sans-serif;font-size:15px;font-weight:500;color:#aaa}
+  h2.sec{font-family:system-ui,sans-serif;font-size:13px;font-weight:500;color:#888;margin-top:16px}
+  .row{display:flex;flex-wrap:wrap;gap:26px;justify-content:center;align-items:flex-start}
+  .phone{width:340px;background:#0b0b10;border:3px solid #24242c;border-radius:32px;padding:12px}
+  .cap{font-family:system-ui,sans-serif;font-size:13px;color:#999;text-align:center;margin-top:10px;max-width:340px}
+
+  /* ---- CRT screen ---- */
+  .crt{position:relative;height:700px;border-radius:20px;overflow:hidden;background:var(--bg);
+       font-size:12px;line-height:1.7;display:flex;flex-direction:column;animation:flicker 6s infinite}
+  .crt::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:20;
+       background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.25) 2px 3px)}
+  .crt::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:21;
+       background:radial-gradient(ellipse at center,rgba(0,0,0,0) 60%,rgba(0,0,0,.6) 100%)}
+  .stars{position:absolute;inset:0;z-index:0;opacity:.5;pointer-events:none;
        background-image:
         radial-gradient(1.5px 1.5px at 12% 18%,#ff4fd8 50%,transparent 51%),
         radial-gradient(1.5px 1.5px at 78% 9%,#4fd8ff 50%,transparent 51%),
@@ -43,130 +51,249 @@
         radial-gradient(1.5px 1.5px at 6% 80%,#4fd8ff 50%,transparent 51%),
         radial-gradient(1.5px 1.5px at 66% 33%,#ffffff 50%,transparent 51%)}
   .crt > *:not(.stars){position:relative;z-index:1}
-  @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.94}94%{opacity:1}97%{opacity:.97}}
+  @keyframes flicker{0%,92%,94%,100%{opacity:1}93%{opacity:.94}97%{opacity:.97}}
 
-  /* ---- glow: layered text-shadow bloom, the core of the look ---- */
+  /* ---- glow (text-shadow only; NO backgrounds on text elements, so nothing clips it) ---- */
   .g-cyan{color:var(--cyan);text-shadow:0 0 2px #fff,0 0 6px var(--cyan),0 0 14px var(--cyan-glow),0 0 28px var(--cyan-glow)}
   .g-yellow{color:var(--yellow);text-shadow:0 0 2px #fff,0 0 6px var(--yellow),0 0 14px var(--yellow-glow),0 0 28px var(--yellow-glow)}
-  .g-red{color:var(--red);text-shadow:0 0 2px #fff,0 0 6px var(--red),0 0 14px var(--red-glow),0 0 26px var(--red-glow)}
   .g-game{color:var(--game);text-shadow:0 0 2px #fff,0 0 6px var(--game),0 0 14px var(--game-glow),0 0 26px var(--game-glow)}
   .g-white{color:var(--white);text-shadow:0 0 2px #fff,0 0 8px #9fe8ff,0 0 20px #3aa0ff}
-  .dim{color:var(--dim)}
-  .blink{animation:blink 1s steps(1) infinite}
+  .label{color:var(--label)}
+  .blink{animation:blink 1.2s steps(1) infinite}
   @keyframes blink{50%{opacity:0}}
-
   .center{text-align:center}
-  .title{font-size:13px;letter-spacing:.05em}
-  .big{font-size:20px;line-height:1.5}
-  .huge{font-size:26px;line-height:1.5}
 
-  /* leaderboard: RANK SCORE NAME, like the cabinet */
-  .board{width:100%;border-collapse:collapse;margin-top:14px;font-size:12px}
-  .board th{font-weight:400;padding:0 0 10px;text-align:right}
-  .board th:first-child{text-align:left}
-  .board td{padding:9px 0;text-align:right}
-  .board td:first-child{text-align:left}
+  /* ---- LOGO A: coin zero ---- */
+  .logo{font-size:17px;letter-spacing:.04em;white-space:nowrap;display:inline-flex;align-items:center}
+  .logo .l{color:#ff3b5c;text-shadow:0 0 2px #fff,0 0 6px #ff3b5c,0 0 14px #ff0040,0 0 28px #ff0040}
+  .coin{display:inline-block;width:.95em;height:1.1em;margin:0 .06em;position:relative;
+        background:var(--coin);border-radius:45%;
+        box-shadow:inset -.14em 0 0 var(--coin-dark),inset .08em .08em 0 #fff6b0,0 0 8px var(--yellow-glow),0 0 18px var(--yellow-glow);
+        animation:spin 1.8s steps(6) infinite}
+  .coin::after{content:"";position:absolute;left:42%;top:22%;width:16%;height:56%;background:var(--coin-dark)}
+  @keyframes spin{0%,100%{transform:scaleX(1)}25%{transform:scaleX(.45)}50%{transform:scaleX(.12)}75%{transform:scaleX(.45)}}
+  .logo-plain{padding:20px 0 8px;text-align:center}
 
-  /* boxes and buttons glow too */
-  .box{border:2px solid currentColor;padding:10px;box-shadow:0 0 8px currentColor,inset 0 0 8px currentColor}
-  .btn{display:block;text-align:center;padding:14px 0;border:2px solid var(--yellow);color:var(--yellow);
-       box-shadow:0 0 10px var(--yellow-glow),inset 0 0 10px var(--yellow-glow);
-       text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow)}
-  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-  .chip{min-width:58px;text-align:center;padding:10px 6px;border:2px solid var(--cyan);color:var(--cyan);
+  /* ---- game tab strip (swipes with the board) ---- */
+  .tabs{display:flex;align-items:center;gap:4px;padding:10px 8px 2px}
+  .arr{width:34px;height:44px;display:flex;align-items:center;justify-content:center;font-size:14px;flex:none}
+  .strip{flex:1;display:flex;justify-content:center;align-items:flex-end;gap:6px;overflow:hidden}
+  .tab{display:flex;flex-direction:column;align-items:center;gap:6px;width:58px;flex:none;opacity:.45;font-size:7px;line-height:1.3;text-align:center}
+  .tab svg{width:30px;height:30px;image-rendering:pixelated;shape-rendering:crispEdges}
+  .tab.on{width:92px;opacity:1;font-size:9px}
+  .tab.on svg{width:46px;height:46px;filter:drop-shadow(0 0 4px var(--game)) drop-shadow(0 0 10px var(--game-glow))}
+  .dots{text-align:center;font-size:8px;letter-spacing:6px;margin:6px 0 0}
+
+  /* ---- framed score table, like an arcade bezel ---- */
+  .bezel{margin:12px 18px 0;flex:1;min-height:0;display:flex;flex-direction:column;
+         border:2px solid var(--game);border-radius:var(--r);padding:14px 0 10px;
+         box-shadow:0 0 8px var(--game),0 0 20px var(--game-glow),inset 0 0 12px rgba(0,0,0,.9),inset 0 0 18px var(--game-glow)}
+  .bezel h3{font-weight:400;font-size:13px;margin-bottom:12px}
+  /* columns sit close together and centred, like a cabinet table */
+  /* fixed px columns, so every row (any font size) lines up with the header */
+  .thead,.tr{display:grid;grid-template-columns:58px 98px 48px;column-gap:12px;justify-content:center}
+  .thead{font-size:12px;margin-bottom:0;padding:0 20px 0 16px}
+  .thead span:nth-child(2),.tr span:nth-child(2){text-align:right}
+  .thead span:nth-child(3),.tr span:nth-child(3){text-align:center}
+  /* the scroller has padding so the glow has room; its top and bottom fade instead of cutting */
+  .scroll{flex:1;min-height:0;overflow-y:auto;padding:10px 16px; /* side padding inside the scroller = room for the glow and space from the frame */
+          -webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 14px),transparent);
+                  mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 14px),transparent)}
+  .tr{font-size:14px;padding-top:7px;padding-bottom:7px}
+  .tr.rest{color:var(--label);font-size:13px}
+  /* scrollbar only while scrolling: JS toggles .scrolling for ~1s after each scroll event */
+  .scroll{scrollbar-width:thin;scrollbar-color:transparent transparent}
+  .scroll.scrolling{scrollbar-color:var(--game) transparent}
+  .scroll::-webkit-scrollbar{width:4px}
+  .scroll::-webkit-scrollbar-track{background:transparent}
+  .scroll::-webkit-scrollbar-button{display:none;height:0}
+  .scroll::-webkit-scrollbar-thumb{background:transparent;border-radius:2px}
+  .scroll.scrolling::-webkit-scrollbar-thumb{background:var(--game);box-shadow:0 0 6px var(--game-glow)}
+
+  /* ---- bottom button  /* ---- bottom button ---- */
+  .foot{padding:14px 18px 18px}
+  .btn{display:block;text-align:center;padding:16px 0;font-size:13px;border:2px solid var(--yellow);color:var(--yellow);border-radius:var(--r);
+       box-shadow:0 0 10px var(--yellow-glow),inset 0 0 10px var(--yellow-glow);text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow)}
+  .btn.ghost{border-color:var(--dim);color:var(--label);box-shadow:none;text-shadow:none;font-size:11px;padding:12px 0}
+
+  /* ---- add-score sheet ---- */
+  .sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;padding:20px 18px 18px;
+         background:rgba(2,3,10,.96);border-top:2px solid var(--yellow);border-radius:var(--r) var(--r) 0 0;
+         box-shadow:0 -6px 24px rgba(255,184,0,.35)}
+  .shade{position:absolute;inset:0;z-index:4;background:rgba(0,0,0,.55)}
+  .chips{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 18px}
+  .chip{min-width:66px;text-align:center;padding:13px 6px;border:2px solid var(--cyan);color:var(--cyan);font-size:13px;border-radius:var(--r);
         text-shadow:0 0 6px var(--cyan);box-shadow:0 0 6px var(--cyan-glow)}
   .chip.on{background:var(--cyan);color:#02030a;text-shadow:none;box-shadow:0 0 14px var(--cyan),0 0 26px var(--cyan-glow)}
-  .chip.new{border-color:var(--dim);color:var(--dim);box-shadow:none;text-shadow:none}
-  .label{margin:16px 0 6px}
+  .chip.new{border-color:var(--dim);color:var(--label);box-shadow:none;text-shadow:none}
+  .field{border:2px solid var(--yellow);border-radius:var(--r);padding:14px 12px;font-size:22px;text-align:right;color:var(--yellow);
+         text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow);box-shadow:0 0 8px var(--yellow-glow),inset 0 0 8px var(--yellow-glow);margin:10px 0 18px}
 
-  /* initials entry: three slots with up/down arrows */
-  .initials{display:flex;justify-content:center;gap:18px;margin:18px 0}
-  .slot{display:flex;flex-direction:column;align-items:center;gap:10px}
-  .slot .ch{font-size:30px;line-height:1;padding-bottom:8px;border-bottom:3px solid currentColor}
-  .arrow{font-size:14px}
-  .tag{display:inline-block;padding:3px 6px;font-size:11px;border:1px solid currentColor}
+  @media (prefers-reduced-motion: reduce){ .crt,.blink,.coin{animation:none} }
 </style>
 </head>
 <body>
-<h1 class="page">HIGHSC0RE design mockup (reference for the builder)</h1>
-<div class="row-of-phones">
+<h1 class="page">HIGHSC0RE mockup v3: front page is the scoreboard</h1>
 
-  <!-- 1. Leaderboard -->
+<!-- shared pixel icons (16x16, our own drawings) -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- brick (Super Mario Bros.) -->
+    <symbol id="i-brick" viewBox="0 0 16 16">
+      <rect width="16" height="16" fill="#1a0a04"/>
+      <g fill="currentColor"><rect x="0" y="0" width="7" height="7"/><rect x="8" y="0" width="8" height="7"/>
+      <rect x="0" y="8" width="3" height="8"/><rect x="4" y="8" width="8" height="8"/><rect x="13" y="8" width="3" height="8"/></g>
+      <g fill="#fff" opacity=".55"><rect x="0" y="0" width="7" height="1"/><rect x="8" y="0" width="8" height="1"/><rect x="4" y="8" width="8" height="1"/></g>
+    </symbol>
+    <!-- block with a 3 (Super Mario Bros. 3) -->
+    <symbol id="i-three" viewBox="0 0 16 16">
+      <rect width="16" height="16" fill="currentColor"/>
+      <rect x="1" y="1" width="14" height="14" fill="#2a0008" opacity=".55"/>
+      <g fill="#fff"><rect x="5" y="3" width="6" height="2"/><rect x="9" y="5" width="2" height="2"/><rect x="6" y="7" width="5" height="2"/>
+      <rect x="9" y="9" width="2" height="2"/><rect x="5" y="11" width="6" height="2"/></g>
+    </symbol>
+    <!-- L block (Tetris) -->
+    <symbol id="i-blocks" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="4" y="1" width="4" height="12"/><rect x="8" y="9" width="4" height="4"/></g>
+    </symbol>
+    <!-- pill (Dr. Mario) -->
+    <symbol id="i-pill" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="2" y="5" width="6" height="6"/><rect x="1" y="6" width="1" height="4"/></g>
+      <g fill="#ffd84a"><rect x="8" y="5" width="6" height="6"/><rect x="14" y="6" width="1" height="4"/></g>
+      <g fill="#fff"><rect x="3" y="6" width="2" height="1"/><rect x="9" y="6" width="2" height="1"/></g>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="row">
+
+  <!-- 1. Front page with LOGO A (coin zero) -->
   <div>
-    <div class="phone"><div class="crt">
+    <div class="phone"><div class="crt t-red">
       <div class="stars"></div>
-      <div class="center g-red title">HIGHSC0RE</div>
-      <div class="center dim" style="margin-top:14px">NES</div>
-      <div class="center g-game" style="margin-top:4px">SUPER MARIO BROS. 3</div>
-      <div class="center g-white" style="margin-top:18px">HIGH SCORES</div>
-      <table class="board">
-        <tr><th></th><th class="g-cyan">SCORE</th><th class="g-cyan">NAME</th></tr>
-        <tr class="g-yellow"><td>1ST</td><td>460290</td><td>JAM</td></tr>
-        <tr class="g-cyan"><td>2ND</td><td>142930</td><td>SKC</td></tr>
-        <tr class="g-cyan"><td>3RD</td><td>138010</td><td>JAM</td></tr>
-        <tr class="g-cyan"><td>4TH</td><td>114640</td><td>MDS</td></tr>
-        <tr class="g-cyan"><td>5TH</td><td>051440</td><td>ASS</td></tr>
-      </table>
-      <div class="center dim" style="margin-top:22px">◀ GAME 2/4 ▶</div>
-      <div style="margin-top:26px"><span class="btn blink" style="animation-duration:1.4s">INSERT COIN</span></div>
+      <div class="logo-plain"><span class="logo"><span class="l">HIGHSC</span><span class="coin"></span><span class="l">RE</span></span></div>
+      <div class="tabs">
+        <span class="arr g-cyan">◀</span>
+        <div class="strip">
+          <div class="tab t-sky"><svg class="g-game" style="color:var(--game)"><use href="#i-brick"/></svg><span class="g-game">SUPER MARIO BROS.</span></div>
+          <div class="tab on t-red"><svg style="color:var(--game)"><use href="#i-three"/></svg><span class="g-game">SUPER MARIO BROS. 3</span></div>
+          <div class="tab t-dmg"><svg style="color:var(--game)"><use href="#i-blocks"/></svg><span class="g-game">TETRIS</span></div>
+        </div>
+        <span class="arr g-cyan">▶</span>
+      </div>
+      <div class="dots"><span class="label">●</span><span class="g-game">●</span><span class="label">●●</span></div>
+      <div class="bezel">
+        <h3 class="center g-white">HIGH SCORES</h3>
+        <div class="thead g-cyan"><span></span><span>SCORE</span><span>NAME</span></div>
+        <div class="scroll">
+          <div class="tr top g-yellow"><span>1ST</span><span>460290</span><span>JAM</span></div>
+          <div class="tr g-cyan"><span>2ND</span><span>142930</span><span>SKC</span></div>
+          <div class="tr g-cyan"><span>3RD</span><span>138010</span><span>JAM</span></div>
+          <div class="tr g-cyan"><span>4TH</span><span>114640</span><span>MDS</span></div>
+          <div class="tr g-cyan"><span>5TH</span><span>098220</span><span>ASS</span></div>
+          <div class="tr g-cyan"><span>6TH</span><span>087100</span><span>SKC</span></div>
+          <div class="tr g-cyan"><span>7TH</span><span>071440</span><span>MDS</span></div>
+          <div class="tr g-cyan"><span>8TH</span><span>063800</span><span>SKC</span></div>
+          <div class="tr g-cyan"><span>9TH</span><span>058000</span><span>ASS</span></div>
+          <div class="tr g-cyan"><span>10TH</span><span>054210</span><span>JAM</span></div>
+          <div class="tr rest"><span>11TH</span><span>051440</span><span>ASS</span></div>
+          <div class="tr rest"><span>12TH</span><span>047300</span><span>MDS</span></div>
+        </div>
+      </div>
+      <div class="foot"><span class="btn">+ ADD SCORE</span></div>
     </div></div>
-    <div class="cap">Leaderboard: rank, score, three letters</div>
+    <div class="cap">Coin-zero logo, also the favicon. Swipe the board or tap ◀ ▶ and the tabs slide along. Scroll the scores to see the scrollbar appear.</div>
   </div>
 
-  <!-- 2. Add score -->
+  <!-- 2. Front page, Tetris board -->
   <div>
-    <div class="phone"><div class="crt">
+    <div class="phone"><div class="crt t-dmg">
       <div class="stars"></div>
-      <div class="g-white title">PLAYER SELECT</div>
-      <div class="label g-red">1 GAME</div>
-      <div class="box g-game">NES · SUPER MARIO BROS. 3</div>
-      <div class="dim" style="margin-top:8px">RECENT: TETRIS · DR. MARIO</div>
-      <div class="label g-cyan">2 PLAYER</div>
-      <div class="chips">
-        <span class="chip on">SKC</span><span class="chip">JAM</span><span class="chip">MDS</span>
-        <span class="chip">ASS</span><span class="chip new">+NEW</span>
+      <div class="logo-plain"><span class="logo"><span class="l">HIGHSC</span><span class="coin"></span><span class="l">RE</span></span></div>
+      <div class="tabs">
+        <span class="arr g-cyan">◀</span>
+        <div class="strip">
+          <div class="tab t-red"><svg style="color:var(--game)"><use href="#i-three"/></svg><span class="g-game">SUPER MARIO BROS. 3</span></div>
+          <div class="tab on t-dmg"><svg style="color:var(--game)"><use href="#i-blocks"/></svg><span class="g-game">TETRIS</span></div>
+          <div class="tab t-pink"><svg style="color:var(--game)"><use href="#i-pill"/></svg><span class="g-game">DR. MARIO</span></div>
+        </div>
+        <span class="arr g-cyan">▶</span>
       </div>
-      <div class="label g-yellow">3 SCORE</div>
-      <div class="box g-yellow big" style="text-align:right">254300<span class="blink">_</span></div>
-      <div style="margin-top:22px"><span class="btn">SAVE</span></div>
+      <div class="dots"><span class="label">●●</span><span class="g-game">●</span><span class="label">●</span></div>
+      <div class="bezel">
+        <h3 class="center g-white">HIGH SCORES</h3>
+        <div class="thead g-cyan"><span></span><span>SCORE</span><span>NAME</span></div>
+        <div class="scroll">
+          <div class="tr top g-yellow"><span>1ST</span><span>182340</span><span>SKC</span></div>
+          <div class="tr g-cyan"><span>2ND</span><span>140110</span><span>JAM</span></div>
+          <div class="tr g-cyan"><span>3RD</span><span>098420</span><span>MDS</span></div>
+          <div class="tr g-cyan"><span>4TH</span><span>061200</span><span>ASS</span></div>
+          <div class="tr g-cyan"><span>5TH</span><span>055010</span><span>SKC</span></div>
+        </div>
+      </div>
+      <div class="foot"><span class="btn">+ ADD SCORE</span></div>
     </div></div>
-    <div class="cap">Add score: game, initials, number</div>
+    <div class="cap">Tetris board: the solid L-block icon in the middle, the pill to the right.</div>
   </div>
 
-  <!-- 3. Enter initials (new player) -->
+</div>
+
+<h2 class="sec">Adding a score and the reward</h2>
+<div class="row">
+
+  <!-- 3. Add-score sheet over the board -->
   <div>
-    <div class="phone"><div class="crt">
+    <div class="phone"><div class="crt t-dmg">
       <div class="stars"></div>
-      <div class="center g-white title" style="margin-top:30px">ENTER YOUR</div>
-      <div class="center g-white title">INITIALS</div>
-      <div class="initials">
-        <div class="slot g-yellow"><span class="arrow">▲</span><span class="ch">S</span><span class="arrow">▼</span></div>
-        <div class="slot g-yellow"><span class="arrow">▲</span><span class="ch">K</span><span class="arrow">▼</span></div>
-        <div class="slot g-cyan blink"><span class="arrow">▲</span><span class="ch">C</span><span class="arrow">▼</span></div>
+      <div class="logo-plain"><span class="logo"><span class="l">HIGHSC</span><span class="coin"></span><span class="l">RE</span></span></div>
+      <div class="tabs">
+        <span class="arr g-cyan">◀</span>
+        <div class="strip"><div class="tab on t-dmg"><svg style="color:var(--game)"><use href="#i-blocks"/></svg><span class="g-game">TETRIS</span></div></div>
+        <span class="arr g-cyan">▶</span>
       </div>
-      <div class="center dim">TAP ▲▼ OR TYPE</div>
-      <div class="center g-red" style="margin-top:26px">JAM IS TAKEN</div>
-      <div class="center dim" style="margin-top:6px">PICK THREE OTHERS</div>
-      <div style="margin-top:42px"><span class="btn">OK</span></div>
+      <div class="bezel"><h3 class="center g-white">HIGH SCORES</h3></div>
+      <div class="foot"></div>
+      <div class="shade"></div>
+      <div class="sheet">
+        <div class="g-white" style="font-size:13px">ADD SCORE · <span class="g-game t-dmg">TETRIS</span></div>
+        <div class="g-cyan" style="margin-top:18px">PLAYER</div>
+        <div class="chips"><span class="chip on">SKC</span><span class="chip">JAM</span><span class="chip">MDS</span><span class="chip">ASS</span><span class="chip new">+NEW</span></div>
+        <div class="g-yellow">SCORE</div>
+        <div class="field">254300<span class="blink">_</span></div>
+        <span class="btn">SAVE</span>
+        <div style="height:10px"></div>
+        <span class="btn ghost">CANCEL</span>
+      </div>
     </div></div>
-    <div class="cap">New player: three letters, A–Z and 0–9</div>
+    <div class="cap">The bottom button opens this sheet. The game is the board you're on: just pick initials, type, save.</div>
   </div>
 
   <!-- 4. New high score -->
   <div>
-    <div class="phone"><div class="crt">
+    <div class="phone"><div class="crt t-dmg">
       <div class="stars"></div>
-      <div class="center g-yellow huge blink" style="margin-top:46px;animation-duration:.8s">NEW<br>HIGH<br>SCORE!</div>
-      <div class="center g-game" style="margin-top:26px">SUPER MARIO BROS. 3</div>
-      <div class="center g-white huge" style="margin-top:14px">254300</div>
-      <div class="center g-cyan big" style="margin-top:8px">SKC</div>
-      <div class="center g-cyan" style="margin-top:22px">BEAT JAM BY</div>
-      <div class="center g-cyan">12100</div>
-      <div class="center dim" style="margin-top:34px">PRESS START TO BRAG</div>
+      <div class="center g-yellow blink" style="margin-top:110px;font-size:28px;line-height:1.5;animation-duration:.8s">NEW<br>HIGH<br>SCORE!</div>
+      <div class="center" style="margin-top:28px"><svg width="46" height="46" style="color:var(--game);shape-rendering:crispEdges;filter:drop-shadow(0 0 6px var(--game-glow))"><use href="#i-blocks"/></svg></div>
+      <div class="center g-game" style="margin-top:10px">TETRIS</div>
+      <div class="center g-white" style="margin-top:16px;font-size:28px">254300</div>
+      <div class="center g-cyan" style="margin-top:10px;font-size:18px">SKC</div>
+      <div class="center g-cyan" style="margin-top:24px">BEAT JAM BY 72000</div>
+      <div class="center label blink" style="margin-top:40px">TAP TO CONTINUE</div>
     </div></div>
-    <div class="cap">The bragging moment</div>
+    <div class="cap">After saving: the celebration (when earned), then back to the board.</div>
   </div>
 
 </div>
+<script>
+  // Scrollbar appears only while scrolling.
+  document.querySelectorAll(".scroll").forEach(el => {
+    let t;
+    el.addEventListener("scroll", () => {
+      el.classList.add("scrolling");
+      clearTimeout(t);
+      t = setTimeout(() => el.classList.remove("scrolling"), 900);
+    }, { passive: true });
+  });
+</script>
 </body>
 </html>
