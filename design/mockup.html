@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HIGHSC0RE design mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  /* Design reference only. The builder uses these tokens and effects in index.html. */
+  :root{
+    --bg:#02030a;
+    --cyan:#4fd8ff;   --cyan-glow:#1aa8ff;
+    --yellow:#fff04a; --yellow-glow:#ffb800;
+    --red:#ff3b5c;    --red-glow:#ff0040;
+    --white:#e8f6ff;
+    --dim:#2a5b7a;
+    /* per-game accent (set from games.csv theme) */
+    --game:#ff3b5c; --game-glow:#ff0040;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#111;font-family:'Press Start 2P',monospace;color:var(--cyan);padding:32px 16px;display:flex;flex-direction:column;align-items:center;gap:20px}
+  h1.page{font-family:system-ui,sans-serif;font-size:15px;font-weight:500;color:#999;letter-spacing:.02em}
+  .row-of-phones{display:flex;flex-wrap:wrap;gap:24px;justify-content:center}
+  .phone{width:300px;background:#0b0b10;border:3px solid #24242c;border-radius:30px;padding:12px}
+  .cap{font-family:system-ui,sans-serif;font-size:13px;color:#999;text-align:center;margin-top:10px}
+
+  /* ---- the screen: CRT glass, scanlines, vignette, faint stars, flicker ---- */
+  .crt{position:relative;height:580px;border-radius:18px;overflow:hidden;background:var(--bg);padding:22px 16px;
+       font-size:11px;line-height:1.7;animation:flicker 6s infinite}
+  .crt::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;
+       background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.28) 2px 3px)}
+  .crt::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:6;
+       background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.65) 100%)}
+  .stars{position:absolute;inset:0;z-index:0;opacity:.55;
+       background-image:
+        radial-gradient(1.5px 1.5px at 12% 18%,#ff4fd8 50%,transparent 51%),
+        radial-gradient(1.5px 1.5px at 78% 9%,#4fd8ff 50%,transparent 51%),
+        radial-gradient(1.5px 1.5px at 33% 64%,#fff04a 50%,transparent 51%),
+        radial-gradient(1.5px 1.5px at 88% 52%,#7dff6a 50%,transparent 51%),
+        radial-gradient(1.5px 1.5px at 55% 88%,#ff6a3d 50%,transparent 51%),
+        radial-gradient(1.5px 1.5px at 6% 80%,#4fd8ff 50%,transparent 51%),
+        radial-gradient(1.5px 1.5px at 66% 33%,#ffffff 50%,transparent 51%)}
+  .crt > *:not(.stars){position:relative;z-index:1}
+  @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.94}94%{opacity:1}97%{opacity:.97}}
+
+  /* ---- glow: layered text-shadow bloom, the core of the look ---- */
+  .g-cyan{color:var(--cyan);text-shadow:0 0 2px #fff,0 0 6px var(--cyan),0 0 14px var(--cyan-glow),0 0 28px var(--cyan-glow)}
+  .g-yellow{color:var(--yellow);text-shadow:0 0 2px #fff,0 0 6px var(--yellow),0 0 14px var(--yellow-glow),0 0 28px var(--yellow-glow)}
+  .g-red{color:var(--red);text-shadow:0 0 2px #fff,0 0 6px var(--red),0 0 14px var(--red-glow),0 0 26px var(--red-glow)}
+  .g-game{color:var(--game);text-shadow:0 0 2px #fff,0 0 6px var(--game),0 0 14px var(--game-glow),0 0 26px var(--game-glow)}
+  .g-white{color:var(--white);text-shadow:0 0 2px #fff,0 0 8px #9fe8ff,0 0 20px #3aa0ff}
+  .dim{color:var(--dim)}
+  .blink{animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  .center{text-align:center}
+  .title{font-size:13px;letter-spacing:.05em}
+  .big{font-size:20px;line-height:1.5}
+  .huge{font-size:26px;line-height:1.5}
+
+  /* leaderboard: RANK SCORE NAME, like the cabinet */
+  .board{width:100%;border-collapse:collapse;margin-top:14px;font-size:12px}
+  .board th{font-weight:400;padding:0 0 10px;text-align:right}
+  .board th:first-child{text-align:left}
+  .board td{padding:9px 0;text-align:right}
+  .board td:first-child{text-align:left}
+
+  /* boxes and buttons glow too */
+  .box{border:2px solid currentColor;padding:10px;box-shadow:0 0 8px currentColor,inset 0 0 8px currentColor}
+  .btn{display:block;text-align:center;padding:14px 0;border:2px solid var(--yellow);color:var(--yellow);
+       box-shadow:0 0 10px var(--yellow-glow),inset 0 0 10px var(--yellow-glow);
+       text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .chip{min-width:58px;text-align:center;padding:10px 6px;border:2px solid var(--cyan);color:var(--cyan);
+        text-shadow:0 0 6px var(--cyan);box-shadow:0 0 6px var(--cyan-glow)}
+  .chip.on{background:var(--cyan);color:#02030a;text-shadow:none;box-shadow:0 0 14px var(--cyan),0 0 26px var(--cyan-glow)}
+  .chip.new{border-color:var(--dim);color:var(--dim);box-shadow:none;text-shadow:none}
+  .label{margin:16px 0 6px}
+
+  /* initials entry: three slots with up/down arrows */
+  .initials{display:flex;justify-content:center;gap:18px;margin:18px 0}
+  .slot{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .slot .ch{font-size:30px;line-height:1;padding-bottom:8px;border-bottom:3px solid currentColor}
+  .arrow{font-size:14px}
+  .tag{display:inline-block;padding:3px 6px;font-size:11px;border:1px solid currentColor}
+</style>
+</head>
+<body>
+<h1 class="page">HIGHSC0RE design mockup (reference for the builder)</h1>
+<div class="row-of-phones">
+
+  <!-- 1. Leaderboard -->
+  <div>
+    <div class="phone"><div class="crt">
+      <div class="stars"></div>
+      <div class="center g-red title">HIGHSC0RE</div>
+      <div class="center dim" style="margin-top:14px">NES</div>
+      <div class="center g-game" style="margin-top:4px">SUPER MARIO BROS. 3</div>
+      <div class="center g-white" style="margin-top:18px">HIGH SCORES</div>
+      <table class="board">
+        <tr><th></th><th class="g-cyan">SCORE</th><th class="g-cyan">NAME</th></tr>
+        <tr class="g-yellow"><td>1ST</td><td>460290</td><td>JAM</td></tr>
+        <tr class="g-cyan"><td>2ND</td><td>142930</td><td>SKC</td></tr>
+        <tr class="g-cyan"><td>3RD</td><td>138010</td><td>JAM</td></tr>
+        <tr class="g-cyan"><td>4TH</td><td>114640</td><td>MDS</td></tr>
+        <tr class="g-cyan"><td>5TH</td><td>051440</td><td>ASS</td></tr>
+      </table>
+      <div class="center dim" style="margin-top:22px">◀ GAME 2/4 ▶</div>
+      <div style="margin-top:26px"><span class="btn blink" style="animation-duration:1.4s">INSERT COIN</span></div>
+    </div></div>
+    <div class="cap">Leaderboard: rank, score, three letters</div>
+  </div>
+
+  <!-- 2. Add score -->
+  <div>
+    <div class="phone"><div class="crt">
+      <div class="stars"></div>
+      <div class="g-white title">PLAYER SELECT</div>
+      <div class="label g-red">1 GAME</div>
+      <div class="box g-game">NES · SUPER MARIO BROS. 3</div>
+      <div class="dim" style="margin-top:8px">RECENT: TETRIS · DR. MARIO</div>
+      <div class="label g-cyan">2 PLAYER</div>
+      <div class="chips">
+        <span class="chip on">SKC</span><span class="chip">JAM</span><span class="chip">MDS</span>
+        <span class="chip">ASS</span><span class="chip new">+NEW</span>
+      </div>
+      <div class="label g-yellow">3 SCORE</div>
+      <div class="box g-yellow big" style="text-align:right">254300<span class="blink">_</span></div>
+      <div style="margin-top:22px"><span class="btn">SAVE</span></div>
+    </div></div>
+    <div class="cap">Add score: game, initials, number</div>
+  </div>
+
+  <!-- 3. Enter initials (new player) -->
+  <div>
+    <div class="phone"><div class="crt">
+      <div class="stars"></div>
+      <div class="center g-white title" style="margin-top:30px">ENTER YOUR</div>
+      <div class="center g-white title">INITIALS</div>
+      <div class="initials">
+        <div class="slot g-yellow"><span class="arrow">▲</span><span class="ch">S</span><span class="arrow">▼</span></div>
+        <div class="slot g-yellow"><span class="arrow">▲</span><span class="ch">K</span><span class="arrow">▼</span></div>
+        <div class="slot g-cyan blink"><span class="arrow">▲</span><span class="ch">C</span><span class="arrow">▼</span></div>
+      </div>
+      <div class="center dim">TAP ▲▼ OR TYPE</div>
+      <div class="center g-red" style="margin-top:26px">JAM IS TAKEN</div>
+      <div class="center dim" style="margin-top:6px">PICK THREE OTHERS</div>
+      <div style="margin-top:42px"><span class="btn">OK</span></div>
+    </div></div>
+    <div class="cap">New player: three letters, A–Z and 0–9</div>
+  </div>
+
+  <!-- 4. New high score -->
+  <div>
+    <div class="phone"><div class="crt">
+      <div class="stars"></div>
+      <div class="center g-yellow huge blink" style="margin-top:46px;animation-duration:.8s">NEW<br>HIGH<br>SCORE!</div>
+      <div class="center g-game" style="margin-top:26px">SUPER MARIO BROS. 3</div>
+      <div class="center g-white huge" style="margin-top:14px">254300</div>
+      <div class="center g-cyan big" style="margin-top:8px">SKC</div>
+      <div class="center g-cyan" style="margin-top:22px">BEAT JAM BY</div>
+      <div class="center g-cyan">12100</div>
+      <div class="center dim" style="margin-top:34px">PRESS START TO BRAG</div>
+    </div></div>
+    <div class="cap">The bragging moment</div>
+  </div>
+
+</div>
+</body>
+</html>
