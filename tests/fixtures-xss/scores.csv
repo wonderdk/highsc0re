@@ -1,0 +1,2 @@
+id,game_id,player_id,value,display,played_at,note,device,created_at
+"s_xss000001","x""><img src=x onerror=window.__xss=1>","x""><img src=x onerror=window.__xss=1>",1234,1234,2026-11-01,"<b>n</b>",d_fixture-device,2026-11-01T12:00:00Z

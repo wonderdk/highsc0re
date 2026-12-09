@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HIGHSC0RE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#02030a;
+    --cyan:#4fd8ff;   --cyan-glow:#1aa8ff;
+    --yellow:#fff04a; --yellow-glow:#ffb800;
+    --red:#ff3b5c;    --red-glow:#ff0040;
+    --white:#e8f6ff;
+    --dim:#2a5b7a;
+    --label:#7fb2d4;  /* readable secondary text; --dim is for borders only */
+    --game:#ff3b5c; --game-glow:#ff0040;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--cyan);font:11px/1.7 'Press Start 2P',monospace;
+       text-transform:uppercase;overflow-x:hidden}
+  a{color:inherit;text-decoration:none}
+  button{font:inherit;color:inherit;text-transform:inherit;background:none;border:0}
+
+  /* CRT layers: all purely decorative */
+  .fx{position:fixed;inset:0;pointer-events:none}
+  .fx-stars{z-index:0;opacity:.55;
+    background-image:
+      radial-gradient(1.5px 1.5px at 12% 18%,#ff4fd8 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 78% 9%,#4fd8ff 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 33% 64%,#fff04a 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 88% 52%,#7dff6a 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 55% 88%,#ff6a3d 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 6% 80%,#4fd8ff 50%,transparent 51%),
+      radial-gradient(1.5px 1.5px at 66% 33%,#ffffff 50%,transparent 51%)}
+  .fx-scan{z-index:5;background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.2) 2px 3px)}
+  .fx-vig{z-index:6;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 60%,rgba(0,0,0,.55) 100%)}
+  @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.95}94%{opacity:1}97%{opacity:.97}}
+  @keyframes blink{50%{opacity:.35}}
+  @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+
+  /* glow */
+  .g-cyan{color:var(--cyan);text-shadow:0 0 2px #fff,0 0 6px var(--cyan),0 0 14px var(--cyan-glow),0 0 28px var(--cyan-glow)}
+  .g-yellow{color:var(--yellow);text-shadow:0 0 2px #fff,0 0 6px var(--yellow),0 0 14px var(--yellow-glow),0 0 28px var(--yellow-glow)}
+  .g-red{color:var(--red);text-shadow:0 0 2px #fff,0 0 6px var(--red),0 0 14px var(--red-glow),0 0 26px var(--red-glow)}
+  .g-game{color:var(--game);text-shadow:0 0 2px #fff,0 0 6px var(--game),0 0 14px var(--game-glow),0 0 26px var(--game-glow)}
+  .g-white{color:var(--white);text-shadow:0 0 2px #fff,0 0 8px #9fe8ff,0 0 20px #3aa0ff}
+  .label{color:var(--label)}
+
+  /* page frame */
+  #app{position:relative;z-index:1;max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;
+       display:flex;flex-direction:column;padding:8px 16px 0;animation:flicker 6s infinite;overflow-wrap:anywhere}
+  #app.fixed{height:100vh;height:100dvh;min-height:0}
+  .top{flex:none;display:flex;align-items:center;justify-content:space-between}
+  .brand{display:inline-flex;align-items:center;min-height:44px;font-size:13px;letter-spacing:.05em}
+  .head{flex:none}
+  .main{flex:1 1 auto;min-height:0;padding-bottom:24px}
+  .fixed .main{overflow-y:auto;padding-bottom:0;overscroll-behavior:contain}
+  .foot{flex:none;padding:10px 0 calc(12px + env(safe-area-inset-bottom))}
+  .center{text-align:center}
+  .section{margin:18px 0 6px}
+
+  /* chips (filters) */
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+  .chip{display:inline-flex;align-items:center;justify-content:center;min-width:58px;min-height:44px;padding:0 10px;
+        border:2px solid var(--cyan);color:var(--cyan);text-shadow:0 0 6px var(--cyan);box-shadow:0 0 6px var(--cyan-glow)}
+  .chip.on{background:var(--cyan);color:#02030a;text-shadow:none;box-shadow:0 0 14px var(--cyan),0 0 26px var(--cyan-glow)}
+
+  /* game list */
+  .game{display:block;margin:10px 0;padding:10px;min-height:44px;color:var(--game);border:2px solid var(--game);
+        box-shadow:0 0 8px var(--game-glow),inset 0 0 8px var(--game-glow)}
+  .game .name{margin-top:4px}
+  .game .best{display:flex;justify-content:space-between;gap:10px;margin-top:6px;color:var(--white)}
+  .tag{display:inline-block;padding:3px 6px;border:1px solid currentColor;font-size:10px;line-height:1.5}
+
+  /* leaderboard */
+  .board{width:100%;border-collapse:collapse;font-size:12px}
+  .board th{position:sticky;top:0;z-index:2;background:var(--bg);font-weight:400;padding:6px 0 8px;text-align:right}
+  .board th:first-child,.board td:first-child{text-align:left;width:30%}
+  .board td{padding:0;text-align:right;height:44px}
+  .board td a{display:flex;align-items:center;justify-content:flex-end;height:44px;min-width:44px}
+  .board td.rank{white-space:nowrap}
+  .board tr.top10 td{color:var(--cyan);text-shadow:0 0 6px var(--cyan),0 0 14px var(--cyan-glow)}
+  .board tr.first td{color:var(--yellow);text-shadow:0 0 2px #fff,0 0 6px var(--yellow),0 0 14px var(--yellow-glow),0 0 28px var(--yellow-glow)}
+  .board tr.rest td{color:var(--cyan);opacity:.7}
+  .board tr.hl td{background:rgba(255,240,74,.16);box-shadow:inset 0 2px 0 var(--yellow),inset 0 -2px 0 var(--yellow)}
+  .chips-row{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start}
+  .chips-row .chip{flex:none}
+  .ctrl{display:flex;align-items:center;justify-content:space-between;margin:8px 0 4px}
+  .ctrl a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+  .btn{display:flex;align-items:center;justify-content:center;min-height:48px;border:2px solid var(--yellow);color:var(--yellow);
+       box-shadow:0 0 10px var(--yellow-glow),inset 0 0 10px var(--yellow-glow);
+       text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow)}
+  .btn.blink{animation:blink 1.4s steps(1) infinite}
+
+  /* player page rows */
+  .run{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:6px 0;border-bottom:1px solid var(--dim)}
+  .run .t{flex:1;min-width:0;color:var(--game)}
+  .run .v{color:var(--white);text-align:right}
+  .run small{display:block;font-size:10px;color:var(--label)}
+
+  .status{margin:40px 0;text-align:center}
+  .status .btn{margin-top:24px}
+</style>
+</head>
+<body>
+<div class="fx fx-stars" aria-hidden="true"></div>
+<div id="app"></div>
+<div class="fx fx-scan" aria-hidden="true"></div>
+<div class="fx fx-vig" aria-hidden="true"></div>
+
+<script>
+/* ============================================================
+   Config
+   ============================================================ */
+const REPO = "wonderdk/highsc0re";
+const BRANCH = "main";
+const DATA_DIR = "data";
+const FILES = ["platforms", "games", "players", "scores"];
+const COLUMNS = {
+  platforms: ["id","name","short","color","sort","active"],
+  games:     ["id","platform_id","title","score_type","theme","notes","created_at"],
+  players:   ["id","name","created_at"],
+  scores:    ["id","game_id","player_id","value","display","played_at","note","device","created_at"],
+};
+const REFETCH_MS = 15000;          // debounce for focus / visibilitychange
+const NO_RESET_HEADER_MS = 10 * 60 * 1000;
+const MIN_PAD = 6;                 // board scores are zero-padded to at least this width
+
+// Test hook: ?data=tests/fixtures reads the CSVs from that relative folder, with no GitHub
+// API calls and no localStorage cache.
+// Honoured only on localhost and only for a plain relative path.
+const DATA_OVERRIDE = (() => {
+  const v = new URLSearchParams(location.search).get("data");
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  return local && v && /^[a-z0-9_\/-]+$/.test(v) && !v.includes("//") ? v : null;
+})();
+const DATA_BASE = DATA_OVERRIDE || DATA_DIR;
+
+const THEMES = {
+  dmg:    { "--game": "#9bdc3a", "--game-glow": "#3f8f10" },
+  red:    { "--game": "#ff3b5c", "--game-glow": "#ff0040" },
+  gold:   { "--game": "#ffd84a", "--game-glow": "#ff9d00" },
+  sky:    { "--game": "#6ad0ff", "--game-glow": "#1a8cff" },
+  pink:   { "--game": "#ff5fd2", "--game-glow": "#ff00a8" },
+  violet: { "--game": "#b58cff", "--game-glow": "#7a3cff" },
+  lava:   { "--game": "#ff8a3d", "--game-glow": "#ff4b00" },
+  mint:   { "--game": "#5fffd0", "--game-glow": "#00d8a0" },
+};
+const PLATFORM_DEFAULT_THEME = { gb: "dmg", nes: "red", sms: "sky", snes: "violet" };
+
+const STRINGS = {
+  brand: "HIGHSC0RE",
+  all: "ALL",
+  platforms: "PLATFORMS",
+  players: "PLAYERS",
+  high_scores: "HIGH SCORES",
+  col_score: "SCORE",
+  col_name: "NAME",
+  prev: "◀",
+  next: "▶",
+  game_n: "GAME {0}/{1}",
+  insert_coin: "INSERT COIN",
+  no_games: "NO GAMES YET",
+  no_scores: "NO SCORES YET",
+  loading: "LOADING...",
+  load_error: "CAN'T LOAD SCORES",
+  load_error_hint: "CHECK YOUR CONNECTION",
+  retry: "TRY AGAIN",
+  not_found: "NOT FOUND",
+  back: "BACK TO BOARDS",
+  coming_soon: "COMING SOON",
+  best_per_game: "BEST PER GAME",
+  all_runs: "ALL RUNS",
+  filter_player: "PLAYER",
+  err_load: "COULD NOT READ {0} ({1})",
+  aria_filter_platform: "FILTER BY PLATFORM",
+  aria_filter_player: "HIGHLIGHT PLAYER",
+  aria_prev_game: "PREVIOUS GAME",
+  aria_next_game: "NEXT GAME",
+};
+function t(key, ...args) {
+  let s = STRINGS[key] != null ? STRINGS[key] : key;
+  args.forEach((a, i) => { s = s.replace("{" + i + "}", a); });
+  return s;
+}
+
+/* ============================================================
+   CSV: parseCSV copied from ../wishlistr/index.html (RFC 4180: quoted commas and
+   newlines, "" escapes, BOM stripped). It takes a column list so every file shares one parser.
+   ============================================================ */
+function parseCSV(text, columns) {
+  const records = [];
+  let row = [], cur = "", inQ = false;
+  const t = (text || "").replace(/^﻿/, "");
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (inQ) {
+      if (c === '"') { if (t[i+1] === '"') { cur += '"'; i++; } else inQ = false; }
+      else cur += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ",") { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && t[i+1] === "\n") i++;
+      row.push(cur); cur = "";
+      if (row.some(v => v !== "")) records.push(row);
+      row = [];
+    } else cur += c;
+  }
+  row.push(cur);
+  if (row.some(v => v !== "")) records.push(row);
+  if (!records.length) return [];
+  const headers = records[0].map(h => h.trim());
+  return records.slice(1).map(vals => {
+    const obj = {};
+    headers.forEach((h, i) => obj[h] = (vals[i] != null ? vals[i] : "").trim());
+    columns.forEach(c => { if (!(c in obj)) obj[c] = ""; });
+    return obj;
+  });
+}
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ============================================================
+   Reading data: cache first, then one directory call to learn each file's sha,
+   then only the files whose sha changed. Falls back to the relative file when the
+   API fails or is rate limited, and then stays off the API until the limit resets.
+   ============================================================ */
+const API = `https://api.github.com/repos/${REPO}/contents`;
+const LS = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+
+function loadCache() {
+  if (DATA_OVERRIDE) return {};
+  try { return JSON.parse(LS.get("hs_cache")) || {}; } catch (e) { return {}; }
+}
+function saveCache(cache) { if (!DATA_OVERRIDE) LS.set("hs_cache", JSON.stringify(cache)); }
+
+function apiAllowed() {
+  if (DATA_OVERRIDE) return false;
+  return Date.now() >= (Number(LS.get("hs_ratelimit_until")) || 0);
+}
+function isRateLimited(res) {
+  // If CORS hides the header (null) a 403/429 is still treated as a limit; only a positive count rules it out.
+  const left = res.headers.get("X-RateLimit-Remaining");
+  return (res.status === 403 || res.status === 429) && (left === null || left === "0" || res.headers.has("Retry-After"));
+}
+function noteRateLimit(res) {
+  const reset = Number(res.headers.get("X-RateLimit-Reset"));
+  const retry = Number(res.headers.get("Retry-After"));
+  const until = Math.max(reset > 0 ? reset * 1000 : 0, retry > 0 ? Date.now() + retry * 1000 : 0) || Date.now() + NO_RESET_HEADER_MS;
+  LS.set("hs_ratelimit_until", String(until));
+}
+
+async function apiGet(path, accept) {
+  const res = await fetch(`${API}/${path}?ref=${BRANCH}`, { headers: { "Accept": accept }, cache: "no-store" });
+  if (isRateLimited(res)) { noteRateLimit(res); throw new Error("rate limited"); }
+  if (!res.ok) throw new Error("GitHub " + res.status);
+  return res;
+}
+async function fetchShas() {
+  try {
+    const list = await (await apiGet(DATA_DIR, "application/vnd.github+json")).json();
+    const shas = {};
+    list.forEach(f => { if (f.name && f.name.endsWith(".csv")) shas[f.name.slice(0, -4)] = f.sha; });
+    return FILES.every(n => shas[n]) ? shas : null;
+  } catch (e) { console.warn("Directory read failed, using relative files:", e.message); return null; }
+}
+async function fetchRaw(name) {
+  return await (await apiGet(`${DATA_DIR}/${name}.csv`, "application/vnd.github.raw")).text();
+}
+async function fetchRelative(name) {
+  const res = await fetch(`${DATA_BASE}/${name}.csv?t=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(t("err_load", name + ".csv", res.status));
+  return await res.text();
+}
+
+// One file: cached if the sha is unchanged, else API, else the relative copy, else stale cache.
+async function readFile(name, shas, cached) {
+  if (shas) {
+    if (cached && cached.text != null && cached.sha === shas[name]) return cached;
+    try { return { sha: shas[name], text: await fetchRaw(name) }; }
+    catch (e) { console.warn("API read failed for", name, e.message); }
+  }
+  try { return { sha: null, text: await fetchRelative(name) }; }
+  catch (e) { console.warn(e.message); return cached && cached.text != null ? cached : null; }
+}
+
+async function readAll() {
+  const cache = loadCache();
+  const shas = apiAllowed() ? await fetchShas() : null;
+  const entries = await Promise.all(FILES.map(async n => [n, await readFile(n, shas, cache[n])]));
+  const next = {};
+  entries.forEach(([n, v]) => { if (v) next[n] = v; });
+  if (Object.keys(next).length) saveCache({ ...cache, ...next });
+  return next;
+}
+
+/* ============================================================
+   Data model
+   ============================================================ */
+let DB = null;          // null until the first successful read
+let loadFailed = false;
+let lastFetch = 0;
+let inflight = null;
+
+function byId(list) {
+  const m = Object.create(null);
+  list.forEach(r => { m[r.id] = r; });
+  return m;
+}
+
+function buildDb(files) {
+  if (!FILES.every(n => files[n])) return null;
+  const rows = n => parseCSV(files[n].text, COLUMNS[n]).filter(r => r.id);
+  const platforms = rows("platforms").map(p => ({ ...p, sort: Number(p.sort) || 0, active: p.active === "1" }));
+  const games = rows("games");
+  const players = rows("players");
+  const scores = rows("scores").filter(s => /^\d{1,10}$/.test(s.value)).map(s => ({ ...s, value: Number(s.value) }));
+  const platformById = byId(platforms);
+  const gameById = byId(games);
+  const playerById = byId(players);
+  const boards = Object.create(null);
+  scores.forEach(s => { (boards[s.game_id] = boards[s.game_id] || []).push(s); });
+  Object.values(boards).forEach(list => list.sort(compareRuns));
+  return { platforms, games, players, scores, platformById, gameById, playerById, boards };
+}
+
+// Best first. Ties go to the earlier played_at, then the earlier created_at.
+function compareRuns(a, b) {
+  return b.value - a.value
+    || a.played_at.localeCompare(b.played_at)
+    || a.created_at.localeCompare(b.created_at)
+    || a.id.localeCompare(b.id);
+}
+
+function activeGames() {
+  const active = DB.games.filter(g => DB.platformById[g.platform_id] && DB.platformById[g.platform_id].active);
+  const order = g => DB.platformById[g.platform_id].sort;
+  return active.sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
+}
+function activePlatforms() { return DB.platforms.filter(p => p.active).sort((a, b) => a.sort - b.sort); }
+
+function ordinal(n) {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return n + "TH";
+  return n + ({ 1: "ST", 2: "ND", 3: "RD" }[n % 10] || "TH");
+}
+function padWidth(runs) { return Math.max(MIN_PAD, ...runs.map(r => String(r.value).length)); }
+function padScore(value, width) { return String(value).padStart(width, "0"); }
+
+/* ============================================================
+   Routing: #/boards, #/boards/<game_id>, #/player/<id>, #/play (placeholder until M2).
+   Filters live in the hash query: ?platform=nes&player=jam
+   ============================================================ */
+function parseHash() {
+  const raw = location.hash.replace(/^#/, "") || "/boards";
+  const [path, query = ""] = raw.split("?");
+  const decode = seg => { try { return decodeURIComponent(seg); } catch (e) { return seg; } };
+  return { parts: path.split("/").filter(Boolean).map(decode), q: new URLSearchParams(query) };
+}
+function hashFor(path, q) {
+  const qs = new URLSearchParams();
+  Object.entries(q || {}).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  const s = qs.toString();
+  const segs = [].concat(path).map(encodeURIComponent).join("/");
+  return "#/" + segs + (s ? "?" + s : "");
+}
+
+/* ============================================================
+   Views
+   ============================================================ */
+const app = document.getElementById("app");
+
+function themeStyle(game) {
+  const platform = DB.platformById[game.platform_id];
+  const key = THEMES[game.theme] ? game.theme : PLATFORM_DEFAULT_THEME[platform && platform.id] || "red";
+  return Object.entries(THEMES[key]).map(([k, v]) => `${k}:${v}`).join(";");
+}
+function platformTag(platform) {
+  const color = /^#[0-9a-f]{3,8}$/i.test(platform.color) ? platform.color : "#4fd8ff";
+  return `<span class="tag" style="color:${color}">${esc(platform.short)}</span>`;
+}
+function frame(inner, { fixed = false } = {}) {
+  app.className = fixed ? "fixed" : "";
+  app.innerHTML = `<div class="top"><a class="brand g-red" href="#/boards">${t("brand")}</a></div>` + inner;
+}
+function chip(label, href, on, aria) {
+  return `<a class="chip${on ? " on" : ""}" href="${esc(href)}"${on ? ' aria-current="true"' : ""}${aria ? ` aria-label="${esc(aria)}"` : ""}>${esc(label)}</a>`;
+}
+
+function renderStatus() {
+  if (loadFailed) {
+    frame(`<div class="status"><div class="g-red">${t("load_error")}</div>
+      <div class="label" style="margin-top:8px">${t("load_error_hint")}</div>
+      <button class="btn" id="retry">${t("retry")}</button></div>`);
+    document.getElementById("retry").onclick = () => { loadFailed = false; render(); refresh(); };
+  } else {
+    frame(`<div class="status g-cyan">${t("loading")}</div>`);
+  }
+}
+
+function renderBoardsList(q) {
+  const platformId = q.get("platform") || "";
+  const games = activeGames().filter(g => !platformId || g.platform_id === platformId);
+  const chips = [chip(t("all"), hashFor("boards"), !platformId)]
+    .concat(activePlatforms().map(p => chip(p.short, hashFor("boards", { platform: p.id }), p.id === platformId)));
+  const rows = games.map(g => {
+    const top = (DB.boards[g.id] || [])[0];
+    const best = top
+      ? `<span>${padScore(top.value, padWidth(DB.boards[g.id]))}</span><span>${esc((DB.playerById[top.player_id] || { name: top.player_id }).name)}</span>`
+      : `<span class="label">${t("no_scores")}</span>`;
+    return `<a class="game" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id], { platform: platformId }))}">
+      ${platformTag(DB.platformById[g.platform_id])}<div class="name g-game">${esc(g.title)}</div>
+      <div class="best">${best}</div></a>`;
+  }).join("");
+  const playerChips = DB.players.slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map(p => chip(p.name, hashFor(["player", p.id]), false)).join("");
+  frame(`<div class="main">
+    <div class="section g-white">${t("platforms")}</div>
+    <div class="chips" role="group" aria-label="${t("aria_filter_platform")}">${chips.join("")}</div>
+    ${rows || `<div class="status label">${t("no_games")}</div>`}
+    ${playerChips ? `<div class="section g-white">${t("players")}</div><div class="chips">${playerChips}</div>` : ""}
+  </div>`);
+}
+
+function renderBoard(gameId, q) {
+  const game = DB.gameById[gameId];
+  const platform = game && DB.platformById[game.platform_id];
+  if (!game || !platform || !platform.active) return renderNotFound();
+
+  const platformId = q.get("platform") || "";
+  const playerId = q.get("player") || "";
+  let cycle = activeGames().filter(g => !platformId || g.platform_id === platformId);
+  if (!cycle.some(g => g.id === game.id)) cycle = activeGames();
+  const i = cycle.findIndex(g => g.id === game.id);
+  const link = g => hashFor(["boards", g.id], { platform: platformId, player: playerId });
+  const prev = cycle[(i - 1 + cycle.length) % cycle.length];
+  const next = cycle[(i + 1) % cycle.length];
+
+  const runs = DB.boards[game.id] || [];
+  const width = padWidth(runs);
+  const rows = runs.map((r, n) => {
+    const cls = n === 0 ? "first" : n < 10 ? "top10" : "rest";
+    const mine = playerId && r.player_id === playerId;
+    const name = (DB.playerById[r.player_id] || { name: r.player_id }).name;
+    return `<tr class="${cls}${mine ? " hl" : ""}"${mine ? ' aria-current="true"' : ""}>
+      <td class="rank">${ordinal(n + 1)}</td><td>${padScore(r.value, width)}</td>
+      <td><a href="${esc(hashFor(["player", r.player_id]))}">${esc(name)}</a></td></tr>`;
+  }).join("");
+
+  const playerChips = DB.players.slice().sort((a, b) => a.name.localeCompare(b.name))
+    .map(p => chip(p.name, hashFor(["boards", game.id], { platform: platformId, player: p.id === playerId ? "" : p.id }), p.id === playerId)).join("");
+
+  frame(`<div class="head center" style="${themeStyle(game)}">
+      <div style="margin-top:4px">${platformTag(platform)}</div>
+      <div class="g-game" style="margin-top:6px">${esc(game.title)}</div>
+      <div class="g-white" style="margin-top:10px">${t("high_scores")}</div>
+      <div class="ctrl label">
+        <a href="${esc(link(prev))}" aria-label="${t("aria_prev_game")}">${t("prev")}</a>
+        <span>${t("game_n", i + 1, cycle.length)}</span>
+        <a href="${esc(link(next))}" aria-label="${t("aria_next_game")}">${t("next")}</a>
+      </div>
+      <div class="chips chips-row" role="group" aria-label="${t("aria_filter_player")}">${playerChips}</div>
+    </div>
+    <div class="main">
+      ${runs.length ? `<table class="board"><thead><tr><th></th><th class="g-cyan">${t("col_score")}</th><th class="g-cyan">${t("col_name")}</th></tr></thead>
+        <tbody>${rows}</tbody></table>` : `<div class="status label">${t("no_scores")}</div>`}
+    </div>
+    <div class="foot"><a class="btn blink" href="#/play">${t("insert_coin")}</a></div>`, { fixed: true });
+}
+
+function renderPlayer(playerId) {
+  const player = DB.playerById[playerId];
+  if (!player) return renderNotFound();
+  const onActive = s => { const g = DB.gameById[s.game_id]; return g && DB.platformById[g.platform_id] && DB.platformById[g.platform_id].active; };
+  const mine = DB.scores.filter(s => s.player_id === playerId && onActive(s));
+
+  // Best run per game and where it sits on that game's board.
+  const bestRows = Object.keys(DB.boards).filter(gid => onActive({ game_id: gid })).map(gid => {
+    const board = DB.boards[gid];
+    const idx = board.findIndex(r => r.player_id === playerId);
+    return idx < 0 ? null : { game: DB.gameById[gid], run: board[idx], rank: idx + 1, width: padWidth(board) };
+  }).filter(Boolean).sort((a, b) => a.game.title.localeCompare(b.game.title));
+
+  const bestHtml = bestRows.map(b => `<a class="run" style="${themeStyle(b.game)}" href="${esc(hashFor(["boards", b.game.id], { player: playerId }))}">
+      <span class="t">${esc(b.game.title)}</span><span class="v">${padScore(b.run.value, b.width)}<small>${ordinal(b.rank)}</small></span></a>`).join("");
+
+  const newest = mine.slice().sort((a, b) => b.played_at.localeCompare(a.played_at) || b.created_at.localeCompare(a.created_at));
+  const runsHtml = newest.map(s => {
+    const g = DB.gameById[s.game_id];
+    return `<a class="run" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id], { player: playerId }))}">
+      <span class="t">${esc(g.title)}<small>${esc(s.played_at)}</small></span><span class="v">${s.value}</span></a>`;
+  }).join("");
+
+  frame(`<div class="main">
+    <div class="center g-yellow" style="font-size:26px;line-height:1.5;margin-top:12px">${esc(player.name)}</div>
+    ${mine.length ? `<div class="section g-white">${t("best_per_game")}</div>${bestHtml}
+      <div class="section g-white">${t("all_runs")}</div>${runsHtml}`
+      : `<div class="status label">${t("no_scores")}</div>`}
+  </div>`);
+}
+
+function renderNotFound() {
+  frame(`<div class="status"><div class="g-red">${t("not_found")}</div><a class="btn" href="#/boards">${t("back")}</a></div>`);
+}
+function renderPlay() {
+  frame(`<div class="status"><div class="g-yellow">${t("coming_soon")}</div><a class="btn" href="#/boards">${t("back")}</a></div>`);
+}
+
+function render() {
+  if (!DB) return renderStatus();
+  const { parts, q } = parseHash();
+  const view = parts[0] || "boards";
+  if (view === "boards" && parts[1]) renderBoard(parts[1], q);
+  else if (view === "player" && parts[1]) renderPlayer(parts[1]);
+  else if (view === "play") renderPlay();
+  else renderBoardsList(q);
+}
+
+/* ============================================================
+   Boot and refresh
+   ============================================================ */
+let lastSig = "";   // concatenated CSV text of what is on screen
+function signature(files) { return FILES.map(n => files[n] ? files[n].text : "").join(" "); }
+
+function applyFiles(files) {
+  const sig = signature(files);
+  if (DB && sig === lastSig) return;           // nothing changed: no re-render
+  const db = buildDb(files);
+  if (db) { DB = db; loadFailed = false; lastSig = sig; }
+  else if (!DB) loadFailed = true;
+  const main = document.querySelector(".main");
+  const top = main ? main.scrollTop : 0;
+  render();
+  const again = document.querySelector(".main");
+  if (again) again.scrollTop = top;
+}
+
+function refresh() {
+  if (inflight) return inflight;
+  lastFetch = Date.now();
+  inflight = readAll().then(applyFiles).catch(e => { console.error(e); if (!DB) { loadFailed = true; render(); } })
+    .finally(() => { inflight = null; });
+  return inflight;
+}
+
+function refreshIfStale() {
+  if (Date.now() - lastFetch >= REFETCH_MS) refresh();
+}
+
+window.addEventListener("hashchange", () => { render(); const m = document.querySelector(".fixed .main"); if (m) m.scrollTop = 0; });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshIfStale(); });
+window.addEventListener("focus", refreshIfStale);
+
+(function boot() {
+  const cached = loadCache();
+  if (FILES.every(n => cached[n] && cached[n].text != null)) { DB = buildDb(cached); lastSig = signature(cached); }
+  render();
+  refresh();
+})();
+</script>
+</body>
+</html>

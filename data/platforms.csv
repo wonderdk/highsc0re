@@ -1,0 +1,5 @@
+id,name,short,color,sort,active
+gb,Game Boy,GB,#9bbc0f,1,1
+nes,Nintendo Entertainment System,NES,#e4002b,2,1
+sms,Sega Master System II,SMS,#2f6bff,3,0
+snes,Super Nintendo,SNES,#8b5cf6,4,0

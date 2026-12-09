@@ -1,0 +1,5 @@
+id,platform_id,title,score_type,theme,notes,created_at
+super-mario-bros-nes,nes,Super Mario Bros.,points,sky,,2026-12-09T00:00:00Z
+super-mario-bros-3-nes,nes,Super Mario Bros. 3,points,red,,2026-12-09T00:00:00Z
+tetris-gb,gb,Tetris,points,dmg,,2026-12-09T00:00:00Z
+dr-mario-gb,gb,Dr. Mario,points,pink,,2026-12-09T00:00:00Z
