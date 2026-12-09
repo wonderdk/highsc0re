@@ -102,6 +102,30 @@
   .run .v{color:var(--white);text-align:right}
   .run small{display:block;font-size:10px;color:var(--label)}
 
+  .nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+  /* PLAY */
+  .box{border:2px solid currentColor;padding:10px;min-height:44px;box-shadow:0 0 8px currentColor,inset 0 0 8px currentColor}
+  .step{margin:16px 0 6px}
+  .pick{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 8px;text-align:left;color:var(--game);border-bottom:1px solid var(--dim)}
+  .pick.on{background:rgba(79,216,255,.16)}
+  .picklist{max-height:180px;overflow-y:auto;margin-top:8px;border:1px solid var(--dim)}
+  .chip.new{border-color:var(--dim);color:var(--label);box-shadow:none;text-shadow:none}
+  .field{display:block;width:100%;min-height:44px;padding:8px 10px;background:transparent;color:var(--yellow);
+         border:2px solid var(--yellow);font:inherit;text-transform:uppercase;box-shadow:0 0 8px var(--yellow-glow),inset 0 0 8px var(--yellow-glow)}
+  .field.big{font-size:20px;text-align:right}
+  .field.bad{border-color:var(--red);color:var(--red);box-shadow:0 0 8px var(--red-glow),inset 0 0 8px var(--red-glow)}
+  .more{min-height:44px;margin-top:14px;color:var(--label)}
+  .more-box label{display:block;margin:8px 0 4px;color:var(--label)}
+  .more-box .field{font-size:11px;text-align:left;color:var(--cyan);border-color:var(--cyan);box-shadow:none}
+  .err{margin-top:12px;text-align:center}
+  button.btn{width:100%;background:none;font:inherit;text-transform:uppercase;cursor:pointer}
+  button.btn[disabled]{opacity:.5}
+  .initials{display:flex;justify-content:center;gap:18px;margin:18px 0}
+  .slot{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .slot button{min-width:44px;min-height:44px;font-size:14px}
+  .slot .ch{font-size:30px;line-height:1;border-bottom:3px solid currentColor}
+  .slot.cur{color:var(--cyan)}
+  .hidden-in{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
   .status{margin:40px 0;text-align:center}
   .status .btn{margin-top:24px}
 </style>
@@ -126,8 +150,13 @@ const COLUMNS = {
   players:   ["id","name","created_at"],
   scores:    ["id","game_id","player_id","value","display","played_at","note","device","created_at"],
 };
+// The write key is public by design; copy it into the Worker secret HIGHSCORE_KEY (PLAN section 6).
+const WORKER_URL = "https://highsc0re.wonderdk.workers.dev";
+const WRITE_KEY = "tekMk9s1hz2biajktATHStOi8MRK3Tl1ntytQGrR";
 const REFETCH_MS = 15000;          // debounce for focus / visibilitychange
 const NO_RESET_HEADER_MS = 10 * 60 * 1000;
+const PENDING_MAX_AGE_MS = 15 * 60 * 1000;
+const RECENT_MAX = 6;
 const MIN_PAD = 6;                 // board scores are zero-padded to at least this width
 
 // Test hook: ?data=tests/fixtures reads the CSVs from that relative folder, with no GitHub
@@ -181,10 +210,47 @@ const STRINGS = {
   aria_filter_player: "HIGHLIGHT PLAYER",
   aria_prev_game: "PREVIOUS GAME",
   aria_next_game: "NEXT GAME",
+  nav_play: "PLAY",
+  nav_boards: "BOARDS",
+  play_title: "PLAYER SELECT",
+  step_game: "1 GAME",
+  step_player: "2 PLAYER",
+  step_score: "3 SCORE",
+  recent: "RECENT:",
+  add_game: "+ GAME",
+  new_player: "+NEW",
+  more: "MORE",
+  date: "DATE",
+  note: "NOTE",
+  save: "SAVE",
+  saving: "SAVING...",
+  busy_retry: "BUSY - TAP TO RETRY",
+  offline_retry: "NO CONNECTION - TAP TO RETRY",
+  err_pick_game: "PICK A GAME",
+  err_pick_player: "PICK A PLAYER",
+  err_score: "ENTER A SCORE, DIGITS ONLY",
+  err_save: "SAVE FAILED ({0})",
+  enter_your: "ENTER YOUR",
+  initials: "INITIALS",
+  tap_hint: "TAP ▲▼ OR TYPE",
+  initials_taken: "{0} IS TAKEN",
+  pick_others: "PICK THREE OTHERS",
+  ok: "OK",
+  back_short: "BACK",
+  up: "▲",
+  down: "▼",
+  aria_up: "NEXT LETTER",
+  aria_down: "PREVIOUS LETTER",
+  aria_pick_game: "PICK GAME",
+  err_field_value: "CHECK THE SCORE",
+  err_field_played_at: "CHECK THE DATE",
+  err_field_note: "CHECK THE NOTE",
+  err_field: "CHECK THE FORM",
+  err_no_key: "SAVING IS NOT SET UP",
 };
 function t(key, ...args) {
   let s = STRINGS[key] != null ? STRINGS[key] : key;
-  args.forEach((a, i) => { s = s.replace("{" + i + "}", a); });
+  args.forEach((a, i) => { s = s.replace("{" + i + "}", () => a); });
   return s;
 }
 
@@ -317,9 +383,32 @@ function byId(list) {
   return m;
 }
 
+// Rows the Worker confirmed but a read has not returned yet (hs_pending).
+function loadPending() {
+  try { const a = JSON.parse(LS.get("hs_pending")); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function addPending(file, row) {
+  LS.set("hs_pending", JSON.stringify(loadPending().concat({ file, row, at: Date.now() })));
+}
+// Drops pending rows that a fetched CSV now contains, or that are older than 15 minutes.
+function pendingFor(file, fetchedRows) {
+  const have = new Set(fetchedRows.map(r => r.id));
+  const all = loadPending();
+  const live = all.filter(p => Date.now() - p.at < PENDING_MAX_AGE_MS && !(p.file === file && have.has(p.row.id)));
+  if (live.length !== all.length) LS.set("hs_pending", JSON.stringify(live));
+  return live.filter(p => p.file === file).map(p => {
+    const row = {};
+    COLUMNS[file].forEach(c => { row[c] = p.row[c] == null ? "" : String(p.row[c]); });
+    return row;
+  });
+}
+
 function buildDb(files) {
   if (!FILES.every(n => files[n])) return null;
-  const rows = n => parseCSV(files[n].text, COLUMNS[n]).filter(r => r.id);
+  const rows = n => {
+    const fetched = parseCSV(files[n].text, COLUMNS[n]).filter(r => r.id);
+    return n === "players" || n === "scores" ? fetched.concat(pendingFor(n, fetched)) : fetched;
+  };
   const platforms = rows("platforms").map(p => ({ ...p, sort: Number(p.sort) || 0, active: p.active === "1" }));
   const games = rows("games");
   const players = rows("players");
@@ -337,7 +426,7 @@ function buildDb(files) {
 function compareRuns(a, b) {
   return b.value - a.value
     || a.played_at.localeCompare(b.played_at)
-    || a.created_at.localeCompare(b.created_at)
+    || (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0)
     || a.id.localeCompare(b.id);
 }
 
@@ -357,11 +446,11 @@ function padWidth(runs) { return Math.max(MIN_PAD, ...runs.map(r => String(r.val
 function padScore(value, width) { return String(value).padStart(width, "0"); }
 
 /* ============================================================
-   Routing: #/boards, #/boards/<game_id>, #/player/<id>, #/play (placeholder until M2).
+   Routing: #/play (default), #/boards, #/boards/<game_id>, #/player/<id>.
    Filters live in the hash query: ?platform=nes&player=jam
    ============================================================ */
 function parseHash() {
-  const raw = location.hash.replace(/^#/, "") || "/boards";
+  const raw = location.hash.replace(/^#/, "") || "/play";
   const [path, query = ""] = raw.split("?");
   const decode = seg => { try { return decodeURIComponent(seg); } catch (e) { return seg; } };
   return { parts: path.split("/").filter(Boolean).map(decode), q: new URLSearchParams(query) };
@@ -390,7 +479,9 @@ function platformTag(platform) {
 }
 function frame(inner, { fixed = false } = {}) {
   app.className = fixed ? "fixed" : "";
-  app.innerHTML = `<div class="top"><a class="brand g-red" href="#/boards">${t("brand")}</a></div>` + inner;
+  const onPlay = (parseHash().parts[0] || "play") === "play";
+  const nav = onPlay ? `<a href="#/boards">${t("nav_boards")}</a>` : `<a href="#/play">${t("nav_play")}</a>`;
+  app.innerHTML = `<div class="top"><a class="brand g-red" href="#/play">${t("brand")}</a><nav class="nav label">${nav}</nav></div>` + inner;
 }
 function chip(label, href, on, aria) {
   return `<a class="chip${on ? " on" : ""}" href="${esc(href)}"${on ? ' aria-current="true"' : ""}${aria ? ` aria-label="${esc(aria)}"` : ""}>${esc(label)}</a>`;
@@ -474,7 +565,7 @@ function renderBoard(gameId, q) {
       ${runs.length ? `<table class="board"><thead><tr><th></th><th class="g-cyan">${t("col_score")}</th><th class="g-cyan">${t("col_name")}</th></tr></thead>
         <tbody>${rows}</tbody></table>` : `<div class="status label">${t("no_scores")}</div>`}
     </div>
-    <div class="foot"><a class="btn blink" href="#/play">${t("insert_coin")}</a></div>`, { fixed: true });
+    <div class="foot"><a class="btn blink" href="${esc(hashFor("play", { game: game.id }))}">${t("insert_coin")}</a></div>`, { fixed: true });
 }
 
 function renderPlayer(playerId) {
@@ -493,7 +584,7 @@ function renderPlayer(playerId) {
   const bestHtml = bestRows.map(b => `<a class="run" style="${themeStyle(b.game)}" href="${esc(hashFor(["boards", b.game.id], { player: playerId }))}">
       <span class="t">${esc(b.game.title)}</span><span class="v">${padScore(b.run.value, b.width)}<small>${ordinal(b.rank)}</small></span></a>`).join("");
 
-  const newest = mine.slice().sort((a, b) => b.played_at.localeCompare(a.played_at) || b.created_at.localeCompare(a.created_at));
+  const newest = mine.slice().sort((a, b) => b.played_at.localeCompare(a.played_at) || (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
   const runsHtml = newest.map(s => {
     const g = DB.gameById[s.game_id];
     return `<a class="run" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id], { player: playerId }))}">
@@ -511,31 +602,342 @@ function renderPlayer(playerId) {
 function renderNotFound() {
   frame(`<div class="status"><div class="g-red">${t("not_found")}</div><a class="btn" href="#/boards">${t("back")}</a></div>`);
 }
-function renderPlay() {
-  frame(`<div class="status"><div class="g-yellow">${t("coming_soon")}</div><a class="btn" href="#/boards">${t("back")}</a></div>`);
+/* ============================================================
+   PLAY: add a score. Form state lives in PLAY (not in the DOM), so a background
+   re-render cannot wipe a half-typed score.
+   ============================================================ */
+const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const PLAY = {
+  gameId: null, playerId: null, newInitials: null,
+  value: "", date: "", note: "", more: false,
+  screen: "form",                 // "form" or "initials"
+  slots: ["A", "A", "A"], cur: 0, // initials entry: letters and the next slot to type into
+  taken: new Set(),               // initials the Worker said are taken
+  saveId: null,                   // reused for retries so a double save is impossible
+  busy: false, status: "", error: "", badField: "", notice: "",
+};
+
+function lsJson(key, fallback) {
+  try { const v = JSON.parse(LS.get(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
+}
+function deviceId() {
+  let id = LS.get("hs_device");
+  if (!id) {
+    id = "d_" + (crypto.randomUUID ? crypto.randomUUID() : randomChars(24, "abcdef0123456789"));
+    LS.set("hs_device", id);
+  }
+  return id;
+}
+function randomChars(n, alphabet) {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return Array.from(bytes, b => alphabet[b % alphabet.length]).join("");
+}
+function newScoreId() { return "s_" + randomChars(10, "abcdefghijklmnopqrstuvwxyz0123456789"); }
+function today(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function render() {
+// Any edit starts a new save attempt, so the next SAVE gets a fresh id and no stale error.
+// Editing only the date or note keeps the id, so a retry after a lost reply stays idempotent.
+function touch({ keepId = false } = {}) {
+  if (!keepId) PLAY.saveId = null;
+  PLAY.status = ""; PLAY.error = ""; PLAY.badField = ""; PLAY.notice = "";
+}
+function tomorrow() { return today(new Date(Date.now() + 86400000)); }
+
+function recentGameIds() {
+  const ok = new Set(activeGames().map(g => g.id));
+  return lsJson("hs_recent_games", []).filter(id => ok.has(id)).slice(0, RECENT_MAX);
+}
+// This device's recent games, then the most recently played overall, then A-Z by platform.
+function orderedGames() {
+  const all = activeGames();
+  const mine = recentGameIds().map(id => DB.gameById[id]);
+  const latest = {};
+  DB.scores.forEach(s => { latest[s.game_id] = Math.max(latest[s.game_id] || 0, Date.parse(s.created_at) || 0); });
+  const rest = all.filter(g => !mine.includes(g));
+  const played = rest.filter(g => latest[g.id]).sort((a, b) => latest[b.id] - latest[a.id]);
+  const unplayed = rest.filter(g => !latest[g.id]);
+  return mine.concat(played, unplayed);
+}
+// Last-used player first, then by number of scores.
+function orderedPlayers() {
+  const count = {};
+  DB.scores.forEach(s => { count[s.player_id] = (count[s.player_id] || 0) + 1; });
+  const last = LS.get("hs_last_player");
+  return DB.players.slice().sort((a, b) =>
+    (b.id === last) - (a.id === last) || (count[b.id] || 0) - (count[a.id] || 0) || a.name.localeCompare(b.name));
+}
+
+function renderPlay(q) {
+  const wanted = q.get("game");
+  if (wanted && DB.gameById[wanted]) {
+    PLAY.gameId = wanted; touch();
+    history.replaceState(null, "", location.pathname + location.search + "#/play");
+  }
+  const games = orderedGames();
+  if (!games.some(g => g.id === PLAY.gameId)) PLAY.gameId = games.length ? games[0].id : null;
+  if (PLAY.screen === "initials") return renderInitials();
+
+  const game = DB.gameById[PLAY.gameId];
+  const gameBox = game
+    ? `<div class="box g-game" style="${themeStyle(game)}">${esc(DB.platformById[game.platform_id].short)} · ${esc(game.title)}</div>`
+    : `<div class="box label">${t("no_games")}</div>`;
+  const recent = recentGameIds().map(id => DB.gameById[id]);
+  const recentHtml = recent.length
+    ? `<div class="label" style="margin-top:8px">${t("recent")}</div><div class="chips">${recent.map(g =>
+        `<button class="chip${g.id === PLAY.gameId ? " on" : ""}" data-act="pickGame" data-id="${esc(g.id)}">${esc(g.title)}</button>`).join("")}</div>`
+    : "";
+  const list = games.map(g => `<button class="pick${g.id === PLAY.gameId ? " on" : ""}" style="${themeStyle(g)}" data-act="pickGame" data-id="${esc(g.id)}"
+      aria-pressed="${g.id === PLAY.gameId}">${platformTag(DB.platformById[g.platform_id])}<span>${esc(g.title)}</span></button>`).join("");
+
+  const playerChips = [];
+  if (PLAY.newInitials) playerChips.push(`<button class="chip on" data-act="newPlayer">${esc(PLAY.newInitials)}</button>`);
+  orderedPlayers().forEach(p => playerChips.push(
+    `<button class="chip${p.id === PLAY.playerId && !PLAY.newInitials ? " on" : ""}" data-act="pickPlayer" data-id="${esc(p.id)}">${esc(p.name)}</button>`));
+  playerChips.push(`<button class="chip new" data-act="newPlayer">${t("new_player")}</button>`);
+
+  const label = PLAY.busy ? t("saving") : PLAY.status === "busy" ? t("busy_retry") : PLAY.status === "offline" ? t("offline_retry") : t("save");
+  const more = PLAY.more
+    ? `<div class="more-box"><label for="date">${t("date")}</label><input id="date" class="field${PLAY.badField === "played_at" ? " bad" : ""}" type="date" min="1985-01-01" max="${tomorrow()}" value="${esc(PLAY.date || today())}"${PLAY.badField === "played_at" ? ' aria-invalid="true"' : ""}>
+       <label for="note">${t("note")}</label><input id="note" class="field${PLAY.badField === "note" ? " bad" : ""}" type="text" maxlength="140" value="${esc(PLAY.note)}"${PLAY.badField === "note" ? ' aria-invalid="true"' : ""}></div>`
+    : "";
+
+  frame(`<div class="main">
+    <div class="g-white" style="margin-top:8px">${t("play_title")}</div>
+    <div class="step g-red">${t("step_game")}</div>
+    ${gameBox}${recentHtml}
+    <div class="picklist" role="group" aria-label="${t("aria_pick_game")}">${list}
+      <button class="pick label" data-act="addGame">${t("add_game")}</button></div>
+    ${PLAY.notice ? `<div class="label" role="status" style="margin-top:6px">${esc(PLAY.notice)}</div>` : ""}
+    <div class="step g-cyan">${t("step_player")}</div>
+    <div class="chips">${playerChips.join("")}</div>
+    <div class="step g-yellow">${t("step_score")}</div>
+    <input id="score" class="field big${PLAY.badField === "value" ? " bad" : ""}" type="text" inputmode="numeric" autocomplete="off"
+      value="${esc(PLAY.value)}" aria-label="${t("step_score")}"${PLAY.badField === "value" ? ' aria-invalid="true"' : ""}>
+    <button class="more" data-act="toggleMore" aria-expanded="${PLAY.more}">${t("more")}</button>${more}
+    ${PLAY.error ? `<div class="err g-red" role="alert">${esc(PLAY.error)}</div>` : ""}
+    <div style="margin-top:18px"><button class="btn" id="save" data-act="save"${PLAY.busy ? " disabled" : ""}>${label}</button></div>
+  </div>`);
+}
+
+/* ---- initials entry (three slots) ---- */
+function initialsText() { return PLAY.slots.join(""); }
+function initialsTaken() {
+  const text = initialsText();
+  return !!DB.playerById[text.toLowerCase()] || PLAY.taken.has(text);
+}
+function renderInitials() {
+  const taken = initialsTaken();
+  const active = Math.min(PLAY.cur, 2);
+  const slots = PLAY.slots.map((c, i) => `<div class="slot ${i === active ? "cur" : "g-yellow"}">
+      <button data-act="slotUp" data-i="${i}" aria-label="${t("aria_up")}">${t("up")}</button>
+      <button class="ch" data-act="focusInit">${esc(c)}</button>
+      <button data-act="slotDown" data-i="${i}" aria-label="${t("aria_down")}">${t("down")}</button></div>`).join("");
+  frame(`<div class="main center">
+    <div class="g-white" style="margin-top:30px;font-size:13px">${t("enter_your")}</div>
+    <div class="g-white" style="font-size:13px">${t("initials")}</div>
+    <div class="initials" role="group">${slots}</div>
+    <input id="initials-in" class="hidden-in" type="text" autocomplete="off" autocapitalize="characters" aria-label="${t("initials")}">
+    ${taken
+      ? `<div class="g-red" style="margin-top:26px" role="alert">${t("initials_taken", esc(initialsText()))}</div><div class="label" style="margin-top:6px">${t("pick_others")}</div>`
+      : `<div class="label">${t("tap_hint")}</div>`}
+    <div style="margin-top:30px"><button class="btn" data-act="initOk"${taken ? " disabled" : ""}>${t("ok")}</button></div>
+    <button class="chip" data-act="initBack" style="margin-top:14px">${t("back_short")}</button>
+  </div>`);
+}
+function typeChar(ch) {
+  if (PLAY.cur >= 3) return;
+  PLAY.slots[PLAY.cur] = ch.toUpperCase();
+  PLAY.cur++;
+  render();
+}
+function typeBack() {
+  if (PLAY.cur <= 0) return;
+  PLAY.cur--;
+  PLAY.slots[PLAY.cur] = "A";
+  render();
+}
+function stepSlot(i, delta) {
+  const at = CHARS.indexOf(PLAY.slots[i]);
+  PLAY.slots[i] = CHARS[(at + delta + CHARS.length) % CHARS.length];
+  PLAY.cur = i;
+  render();
+}
+
+/* ---- saving ---- */
+function validateForm() {
+  if (!PLAY.gameId) return { key: "err_pick_game" };
+  if (!PLAY.playerId && !PLAY.newInitials) return { key: "err_pick_player" };
+  if (!/^\d{1,10}$/.test(PLAY.value)) return { key: "err_score", field: "value" };
+  return null;
+}
+function buildScoreBody() {
+  return {
+    id: PLAY.saveId,
+    game_id: PLAY.gameId,
+    player_id: PLAY.newInitials ? null : PLAY.playerId,
+    new_player: PLAY.newInitials ? { initials: PLAY.newInitials } : null,
+    value: Number(PLAY.value),
+    played_at: PLAY.date || today(),
+    note: PLAY.note.trim(),
+    device: deviceId(),
+  };
+}
+
+async function saveScore() {
+  if (PLAY.busy) return;
+  const invalid = validateForm();
+  if (invalid) { PLAY.error = t(invalid.key); PLAY.badField = invalid.field || ""; return render(); }
+  if (WRITE_KEY.startsWith("REPLACE_")) { PLAY.error = t("err_no_key"); return render(); }
+  if (!PLAY.saveId && PLAY.unsure && await alreadySaved(PLAY.unsure)) return;
+  PLAY.saveId = PLAY.saveId || newScoreId();
+  const body = buildScoreBody();
+  PLAY.busy = true; PLAY.error = ""; PLAY.badField = ""; PLAY.status = "";
+  render();
+  let res, data;
+  try {
+    res = await fetch(WORKER_URL + "/score", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Highscore-Key": WRITE_KEY },
+      body: JSON.stringify(body),
+    });
+    data = await res.json().catch(() => ({}));
+  } catch (e) {
+    PLAY.busy = false; PLAY.status = "offline";
+    PLAY.unsure = { id: body.id, game_id: body.game_id, player_id: body.new_player ? body.new_player.initials.toLowerCase() : body.player_id };
+    return render();
+  }
+  PLAY.busy = false;
+  if (res.ok && data.ok) return scoreSaved(data);
+  scoreFailed(res.status, data, body);
+}
+
+// The reply of an earlier attempt may have been lost although the Worker committed it.
+// Before minting a new id, check a fresh read for the old one.
+async function alreadySaved(unsure) {
+  PLAY.busy = true; render();
+  await refresh();
+  PLAY.busy = false;
+  const found = DB.scores.some(s => s.id === unsure.id);
+  PLAY.unsure = null;
+  if (found) finishSaved(unsure.game_id, unsure.player_id); else render();
+  return found;
+}
+
+function scoreSaved(data) {
+  const score = data.score;
+  if (data.player && !DB.playerById[data.player.id]) addPending("players", data.player);
+  addPending("scores", score);
+  finishSaved(score.game_id, score.player_id);
+}
+
+function finishSaved(gameId, playerId) {
+  PLAY.unsure = null;
+  const score = { game_id: gameId, player_id: playerId };
+  LS.set("hs_recent_games", JSON.stringify([score.game_id].concat(recentGameIds().filter(id => id !== score.game_id)).slice(0, RECENT_MAX)));
+  LS.set("hs_last_player", score.player_id);
+  PLAY.playerId = score.player_id; PLAY.newInitials = null;
+  PLAY.value = ""; PLAY.note = ""; PLAY.more = false; PLAY.date = "";
+  touch();
+  if (FILES_NOW) DB = buildDb(FILES_NOW) || DB;
+  location.hash = hashFor(["boards", score.game_id], { player: score.player_id });
+}
+
+function scoreFailed(status, data, body) {
+  if (status === 503) PLAY.status = "busy";
+  else if (status === 409 && data.error === "initials_taken" && body.new_player) {
+    const initials = body.new_player.initials.toUpperCase();
+    PLAY.taken.add(initials);
+    PLAY.slots = initials.split(""); PLAY.cur = 3; PLAY.screen = "initials"; PLAY.newInitials = null;
+    PLAY.saveId = null;
+  } else if (status === 400 && data.error === "invalid_field") {
+    PLAY.badField = data.field || "";
+    if (PLAY.badField === "played_at" || PLAY.badField === "note") PLAY.more = true;
+    PLAY.error = STRINGS["err_field_" + PLAY.badField] ? t("err_field_" + PLAY.badField) : t("err_field");
+  } else PLAY.error = t("err_save", status);
+  render();
+}
+
+/* ---- events (delegated, so re-rendering never loses a handler) ---- */
+const ACTIONS = {
+  pickGame(d) { PLAY.gameId = d.id; touch(); },
+  pickPlayer(d) { PLAY.playerId = d.id; PLAY.newInitials = null; touch(); },
+  newPlayer() { PLAY.screen = "initials"; PLAY.cur = 0; PLAY.slots = (PLAY.newInitials || "AAA").split(""); if (PLAY.newInitials) PLAY.cur = 3; },
+  addGame() { PLAY.notice = t("coming_soon"); },
+  toggleMore() { PLAY.more = !PLAY.more; if (PLAY.more && !PLAY.date) PLAY.date = today(); },
+  save() { saveScore(); return false; },
+  slotUp(d) { stepSlot(Number(d.i), 1); return false; },
+  slotDown(d) { stepSlot(Number(d.i), -1); return false; },
+  focusInit() { const el = document.getElementById("initials-in"); if (el) el.focus(); return false; },
+  initOk() {
+    if (initialsTaken()) return false;
+    PLAY.newInitials = initialsText(); PLAY.playerId = null; PLAY.screen = "form"; touch();
+  },
+  initBack() { PLAY.screen = "form"; },
+};
+app.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (!el || !ACTIONS[el.dataset.act]) return;
+  if (ACTIONS[el.dataset.act](el.dataset) !== false) render();
+});
+app.addEventListener("input", e => {
+  const el = e.target;
+  if (el.classList.contains("field")) { el.classList.remove("bad"); el.removeAttribute("aria-invalid"); }
+  if (el.id === "score") {
+    const cleaned = el.value.replace(/[\s.,]/g, "");
+    if (cleaned !== el.value) el.value = cleaned;
+    PLAY.value = cleaned; touch();
+  } else if (el.id === "date") { PLAY.date = el.value; touch({ keepId: true }); }
+  else if (el.id === "note") { PLAY.note = el.value; touch({ keepId: true }); }
+  else if (el.id === "initials-in") {
+    const typed = el.value.replace(/[^a-z0-9]/gi, "");
+    el.value = "";
+    for (const ch of typed) typeChar(ch);
+  }
+});
+document.addEventListener("keydown", e => {
+  if (PLAY.screen !== "initials" || (parseHash().parts[0] || "play") !== "play") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "Backspace") { e.preventDefault(); typeBack(); return; }
+  if (e.target.id === "initials-in") return;      // its input event handles typing
+  if (/^[a-z0-9]$/i.test(e.key)) { e.preventDefault(); typeChar(e.key); }
+});
+
+function draw() {
   if (!DB) return renderStatus();
   const { parts, q } = parseHash();
-  const view = parts[0] || "boards";
+  const view = parts[0] || "play";
   if (view === "boards" && parts[1]) renderBoard(parts[1], q);
+  else if (view === "boards") renderBoardsList(q);
   else if (view === "player" && parts[1]) renderPlayer(parts[1]);
-  else if (view === "play") renderPlay();
-  else renderBoardsList(q);
+  else renderPlay(q);
+}
+
+// A re-render must not drop focus from a field the user is typing in.
+function render() {
+  const a = document.activeElement;
+  const keep = a && a.id && a.tagName === "INPUT" ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
+  draw();
+  if (!keep) return;
+  const el = document.getElementById(keep.id);
+  if (!el) return;
+  el.focus();
+  try { el.setSelectionRange(keep.s, keep.e); } catch (e) {}
 }
 
 /* ============================================================
    Boot and refresh
    ============================================================ */
+let FILES_NOW = null;   // last good file set, so DB can be rebuilt after a save
 let lastSig = "";   // concatenated CSV text of what is on screen
-function signature(files) { return FILES.map(n => files[n] ? files[n].text : "").join(" "); }
+function signature(files) { return FILES.map(n => files[n] ? files[n].text : "").join("\u0000"); }
 
 function applyFiles(files) {
   const sig = signature(files);
   if (DB && sig === lastSig) return;           // nothing changed: no re-render
   const db = buildDb(files);
-  if (db) { DB = db; loadFailed = false; lastSig = sig; }
+  if (db) { DB = db; FILES_NOW = files; loadFailed = false; lastSig = sig; }
   else if (!DB) loadFailed = true;
   const main = document.querySelector(".main");
   const top = main ? main.scrollTop : 0;
@@ -562,7 +964,7 @@ window.addEventListener("focus", refreshIfStale);
 
 (function boot() {
   const cached = loadCache();
-  if (FILES.every(n => cached[n] && cached[n].text != null)) { DB = buildDb(cached); lastSig = signature(cached); }
+  if (FILES.every(n => cached[n] && cached[n].text != null)) { DB = buildDb(cached); FILES_NOW = cached; lastSig = signature(cached); }
   render();
   refresh();
 })();

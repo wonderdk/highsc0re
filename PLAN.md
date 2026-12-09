@@ -692,7 +692,7 @@ The repo `wonderdk/highsc0re` already exists and is public.
    npx wrangler login
    npx wrangler deploy
    npx wrangler secret put GITHUB_TOKEN      # the token
-   npx wrangler secret put HIGHSCORE_KEY     # the WRITE_KEY value from index.html
+   npx wrangler secret put HIGHSCORE_KEY     # paste the WRITE_KEY value from index.html (already filled in)
    npx wrangler secret put ADMIN_PASSWORD    # your choice; share only with admins
    ```
    You can also set these in the Cloudflare dashboard (Workers → highsc0re → Settings →

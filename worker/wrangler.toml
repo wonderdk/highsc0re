@@ -1,0 +1,10 @@
+name = "highsc0re"
+main = "src/index.js"
+compatibility_date = "2025-10-01"
+
+# Secrets are NOT stored here. Set them in the Cloudflare dashboard
+# (Workers & Pages -> highsc0re -> Settings -> Variables and Secrets) or with
+# `npx wrangler secret put <NAME>`:
+#   GITHUB_TOKEN   - fine-grained PAT, Contents: Read and write on wonderdk/highsc0re
+#   HIGHSCORE_KEY  - must match WRITE_KEY in ../index.html
+#   ADMIN_PASSWORD - admin routes (M5)

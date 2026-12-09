@@ -91,3 +91,46 @@ function trackConsole(page) {
 }
 
 module.exports = { read, parseCsv, board, ordinal, pad, mockGithub, mockRelativeCsv, stubFonts, newState, trackConsole, FILES };
+
+/**
+ * Mock the Worker. worker = { posts: [{url, headers, body}], queue: [ {status, json} | fn(body) ] }.
+ * With an empty queue every /score POST succeeds via okScore(). Never reaches the real Worker.
+ */
+const WORKER_ORIGIN = "https://highsc0re.wonderdk.workers.dev";
+function okScore(body, extra = {}) {
+  const pid = body.new_player ? body.new_player.initials.toLowerCase() : body.player_id;
+  const score = {
+    id: body.id, game_id: body.game_id, player_id: pid, value: String(body.value), display: String(body.value),
+    played_at: body.played_at, note: body.note, device: body.device, created_at: new Date().toISOString(),
+  };
+  const out = { ok: true, duplicate: false, score, rank: 1, is_record: false, is_personal_best: false, previous_record: null, margin: 0, commit: "c0ffee", player_created: !!body.new_player };
+  if (body.new_player) out.player = { id: pid, name: body.new_player.initials.toUpperCase(), created_at: score.created_at };
+  return { status: 200, json: { ...out, ...extra } };
+}
+async function mockWorker(page, worker) {
+  worker.posts = worker.posts || [];
+  worker.queue = worker.queue || [];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  await page.route(WORKER_ORIGIN + "/**", async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const body = JSON.parse(req.postData() || "null");
+    worker.posts.push({ url: req.url(), method: req.method(), headers: req.headers(), body });
+    let next = worker.queue.shift();
+    if (typeof next === "function") next = next(body);
+    if (next && next.abort) return route.abort("failed"); // simulate a lost connection / lost reply
+    if (!next) next = okScore(body);
+    return route.fulfill({ status: next.status, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(next.json) });
+  });
+}
+
+/** Seed localStorage once (not on reloads) before the page's scripts run. */
+async function seedLocalStorage(page, obj) {
+  await page.addInitScript((o) => {
+    if (sessionStorage.getItem("__seeded")) return;
+    sessionStorage.setItem("__seeded", "1");
+    for (const [k, v] of Object.entries(o)) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+  }, obj);
+}
+
+Object.assign(module.exports, { mockWorker, okScore, seedLocalStorage, WORKER_ORIGIN });

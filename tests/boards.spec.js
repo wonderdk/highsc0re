@@ -14,9 +14,9 @@ async function open(page, hash) {
 }
 
 test.describe("AC1 boards list", () => {
-  test("lists active-platform games with tag, title, #1 score and initials; default route is boards", async ({ page }) => {
+  test("lists active-platform games with tag, title, #1 score and initials", async ({ page }) => {
     const errors = trackConsole(page);
-    await page.goto(URL_BASE); // no hash
+    await page.goto(URL_BASE + "#/boards");
     const games = page.locator("a.game");
     await expect(games).toHaveCount(4);
     const expectTop = {
