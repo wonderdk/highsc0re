@@ -182,6 +182,37 @@
   .run small{display:block;font-size:10px;color:var(--label)}
   .status{margin:40px 0;text-align:center}
   .status .btn{margin-top:24px}
+
+  /* admin badge, the + tab, ALL-page footer */
+  .badge{grid-column:1;justify-self:start;padding:6px 0 6px 4px;font-size:10px;line-height:1.4;white-space:nowrap}
+  .dotsrow{position:relative;flex:none;display:flex;justify-content:center;align-items:center}
+  .dotsrow.admin{min-height:44px}
+  .addtab{position:absolute;right:18px;top:0;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;
+          color:var(--yellow);border:2px solid var(--yellow);border-radius:var(--r);text-shadow:0 0 6px var(--yellow),0 0 14px var(--yellow-glow);
+          box-shadow:0 0 8px var(--yellow-glow),inset 0 0 8px var(--yellow-glow)}
+  .adminrow{display:flex;gap:10px;margin:24px 0 0}
+  .adminrow .btn{margin-top:0;flex:1}
+
+  /* modals (password prompt, add game) live in #modal, outside #app, so #app can be inert */
+  .modal .shade{position:fixed;z-index:6}
+  .modal .sheet{position:fixed;left:50%;right:auto;width:100%;max-width:480px;transform:translateX(-50%);z-index:7;max-height:calc(100dvh - 12px - var(--kb,0px))}
+  .sheet label{display:block;margin-top:16px}
+  .field.pw,.field.gm-q{font-size:16px;text-align:left;color:var(--cyan);border-color:var(--cyan);text-shadow:none;box-shadow:none}
+  .gm-note{margin:4px 0 10px;text-align:center}
+  .gm-list{max-height:34vh;overflow-y:auto;margin:0 0 10px;padding:2px 2px 0}
+  .gm-res{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin:0 0 8px;padding:6px 10px;text-align:left;font-size:11px;
+          color:var(--cyan);border:2px solid var(--dim);border-radius:var(--r)}
+  .gm-res .ic{flex:none;width:24px;height:24px;color:var(--game);shape-rendering:crispEdges}
+  .gm-res .gm-t{flex:1;min-width:0}
+  .gm-res .gm-y{flex:none;font-size:10px}
+  .gm-res.free{color:var(--yellow);border-color:var(--yellow)}
+  .gm-res.off{color:var(--label);opacity:.7}
+  .gm-tag{flex:none;font-size:8px;color:var(--label)}
+  .gm-prev{display:flex;align-items:center;gap:12px;min-height:56px;margin:6px 0 0}
+  .gm-prev .ic{flex:none;width:46px;height:46px;color:var(--game);shape-rendering:crispEdges;filter:drop-shadow(0 0 4px var(--game)) drop-shadow(0 0 10px var(--game-glow))}
+  .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 14px}
+  .sw{min-height:44px;background:var(--game);border:2px solid var(--game);border-radius:var(--r);box-shadow:0 0 8px var(--game-glow)}
+  .sw.on{box-shadow:0 0 0 3px #02030a,0 0 0 5px #fff,0 0 14px var(--game-glow)}
 </style>
 </head>
 <body>
@@ -210,6 +241,44 @@
       <g fill="#ffd84a"><rect x="8" y="5" width="6" height="6"/><rect x="14" y="6" width="1" height="4"/></g>
       <g fill="#fff"><rect x="3" y="6" width="2" height="1"/><rect x="9" y="6" width="2" height="1"/></g>
     </symbol>
+    <symbol id="i-ball" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="5" y="1" width="6" height="1"/><rect x="3" y="2" width="10" height="1"/><rect x="2" y="3" width="12" height="2"/>
+      <rect x="1" y="5" width="14" height="6"/><rect x="2" y="11" width="12" height="2"/><rect x="3" y="13" width="10" height="1"/><rect x="5" y="14" width="6" height="1"/></g>
+      <g fill="#02030a" opacity=".7"><rect x="4" y="3" width="1" height="2"/><rect x="5" y="5" width="1" height="6"/><rect x="4" y="11" width="1" height="2"/>
+      <rect x="11" y="3" width="1" height="2"/><rect x="10" y="5" width="1" height="6"/><rect x="11" y="11" width="1" height="2"/></g>
+      <g fill="#fff" opacity=".85"><rect x="7" y="2" width="3" height="1"/><rect x="6" y="3" width="1" height="1"/></g>
+    </symbol>
+    <symbol id="i-car" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="5" y="4" width="6" height="4"/><rect x="1" y="8" width="14" height="3"/><rect x="12" y="7" width="3" height="1"/></g>
+      <rect x="6" y="5" width="4" height="3" fill="#02030a" opacity=".75"/>
+      <g fill="#1b2430"><rect x="2" y="10" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/></g>
+      <g fill="#9fb4c8"><rect x="3" y="11" width="2" height="2"/><rect x="11" y="11" width="2" height="2"/></g>
+      <rect x="2" y="8" width="12" height="1" fill="#fff" opacity=".45"/>
+    </symbol>
+    <symbol id="i-ship" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="7" y="1" width="2" height="2"/><rect x="6" y="3" width="4" height="2"/><rect x="5" y="5" width="6" height="2"/>
+      <rect x="4" y="7" width="8" height="2"/><rect x="1" y="9" width="14" height="2"/><rect x="1" y="11" width="3" height="1"/><rect x="12" y="11" width="3" height="1"/><rect x="6" y="11" width="4" height="1"/></g>
+      <rect x="7" y="4" width="2" height="3" fill="#02030a" opacity=".75"/>
+      <rect x="7" y="12" width="2" height="2" fill="#ffd84a"/><rect x="7" y="14" width="2" height="1" fill="#ff8a3d"/>
+    </symbol>
+    <symbol id="i-sword" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="12" y="1" width="3" height="2"/><rect x="10" y="3" width="4" height="2"/><rect x="8" y="5" width="4" height="2"/><rect x="6" y="7" width="4" height="2"/></g>
+      <g fill="#fff" opacity=".6"><rect x="12" y="1" width="1" height="1"/><rect x="10" y="3" width="1" height="1"/><rect x="8" y="5" width="1" height="1"/></g>
+      <g fill="#ffd84a"><rect x="3" y="7" width="2" height="2"/><rect x="5" y="9" width="2" height="2"/><rect x="7" y="11" width="2" height="2"/></g>
+      <rect x="4" y="11" width="3" height="2" fill="#b0652a"/><rect x="1" y="13" width="3" height="2" fill="#ffd84a"/>
+    </symbol>
+    <symbol id="i-gem" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="4" y="2" width="8" height="2"/><rect x="2" y="4" width="12" height="2"/><rect x="1" y="6" width="14" height="1"/>
+      <rect x="2" y="7" width="12" height="1"/><rect x="3" y="8" width="10" height="1"/><rect x="4" y="9" width="8" height="1"/><rect x="5" y="10" width="6" height="1"/>
+      <rect x="6" y="11" width="4" height="1"/><rect x="7" y="12" width="2" height="1"/></g>
+      <g fill="#fff" opacity=".7"><rect x="5" y="3" width="3" height="1"/><rect x="3" y="4" width="2" height="1"/></g>
+      <g fill="#02030a" opacity=".4"><rect x="5" y="4" width="1" height="2"/><rect x="10" y="4" width="1" height="2"/><rect x="1" y="6" width="14" height="1"/><rect x="7" y="7" width="2" height="3"/></g>
+    </symbol>
+    <symbol id="i-flag" viewBox="0 0 16 16">
+      <g fill="currentColor"><rect x="5" y="2" width="9" height="2"/><rect x="5" y="4" width="7" height="2"/><rect x="5" y="6" width="5" height="2"/><rect x="5" y="8" width="3" height="1"/></g>
+      <g fill="#e8f0f8"><rect x="3" y="1" width="2" height="14"/><rect x="1" y="14" width="6" height="1"/></g>
+      <rect x="5" y="2" width="9" height="1" fill="#fff" opacity=".5"/>
+    </symbol>
     <symbol id="i-cart" viewBox="0 0 16 16">
       <g fill="currentColor"><rect x="2" y="2" width="12" height="13"/><rect x="3" y="1" width="10" height="1"/></g>
       <rect x="4" y="3" width="8" height="6" fill="#02030a" opacity=".75"/>
@@ -222,6 +291,7 @@
 
 <div id="app"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="modal" class="modal"></div>
 <div class="fx fx-scan" aria-hidden="true"></div>
 <div class="fx fx-vig" aria-hidden="true"></div>
 
@@ -253,6 +323,8 @@ const SWIPE_EDGE_PX = 24;          // touches this close to the screen edge are 
 const TOAST_MS = 2500;
 const FRESH_MS = 4000;
 const SCROLLBAR_MS = 900;
+const MAX_RESULTS = 30;            // catalog search results
+const CATALOG_DIR = "data/catalog"; // relative, so it works under /highsc0re/; never via the GitHub API
 const NEIGHBOUR_DX = 81;           // centre-to-centre distance between the current tab and a neighbour
 
 // Test hook: ?data=tests/fixtures reads the CSVs from that relative folder, with no GitHub
@@ -276,7 +348,7 @@ const THEMES = {
 };
 const PLATFORM_DEFAULT_THEME = { gb: "dmg", nes: "red", sms: "sky", snes: "violet" };
 // Icon keys that have a <symbol id="i-<key>"> above. Anything else shows "cart".
-const ICONS = ["brick", "three", "lblock", "pill", "cart"];
+const ICONS = ["brick", "three", "lblock", "pill", "cart", "ball", "car", "ship", "sword", "gem", "flag"];
 
 const STRINGS = {
   brand: "HIGHSC0RE",
@@ -346,6 +418,39 @@ const STRINGS = {
   tap_continue: "TAP TO CONTINUE",
   saved_rank: "SAVED · {0}",
   saved_pb: "PERSONAL BEST · {0}",
+  admin: "ADMIN",
+  plus_game: "+ GAME",
+  admin_title: "ADMIN",
+  admin_enter: "ENTER THE PASSWORD",
+  wrong_password: "WRONG PASSWORD",
+  admin_not_set_up: "ADMIN NOT SET UP YET",
+  log_out: "LOG OUT",
+  checking: "CHECKING...",
+  err_admin: "CHECK FAILED ({0})",
+  aria_add_game: "ADD A GAME",
+  ag_title: "ADD GAME",
+  ag_platform: "PLATFORM",
+  ag_search: "SEARCH",
+  ag_use: "USE \"{0}\"",
+  ag_theme: "THEME",
+  ag_add: "ADD",
+  ag_adding: "ADDING...",
+  on_list: "ON THE LIST",
+  exists: "ALREADY ON THE LIST",
+  no_match: "NO MATCH",
+  catalog_loading: "LOADING CATALOG...",
+  catalog_offline: "CATALOG OFFLINE - TYPE THE NAME",
+  game_added: "ADDED · {0}",
+  err_field_title: "CHECK THE TITLE",
+  err_field_theme: "CHECK THE THEME",
+  theme_dmg: "DMG GREEN",
+  theme_red: "ARCADE RED",
+  theme_gold: "COIN GOLD",
+  theme_sky: "SKY BLUE",
+  theme_pink: "NEON PINK",
+  theme_violet: "ULTRA VIOLET",
+  theme_lava: "LAVA ORANGE",
+  theme_mint: "ICE MINT",
 };
 function t(key, ...args) {
   let s = STRINGS[key] != null ? STRINGS[key] : key;
@@ -507,7 +612,7 @@ function buildDb(files) {
   if (!FILES.every(n => files[n])) return null;
   const rows = n => {
     const fetched = parseCSV(files[n].text, COLUMNS[n]).filter(r => r.id);
-    return n === "players" || n === "scores" ? fetched.concat(pendingFor(n, fetched)) : fetched;
+    return n === "players" || n === "scores" || n === "games" ? fetched.concat(pendingFor(n, fetched)) : fetched;
   };
   const platforms = rows("platforms").map(p => ({ ...p, sort: Number(p.sort) || 0, active: p.active === "1" }));
   const games = rows("games");
@@ -600,14 +705,15 @@ const app = document.getElementById("app");
 function themeStyle(game) {
   const platform = DB.platformById[game.platform_id];
   const key = THEMES[game.theme] ? game.theme : PLATFORM_DEFAULT_THEME[platform && platform.id] || "red";
-  return Object.entries(THEMES[key]).map(([k, v]) => `${k}:${v}`).join(";");
+  return themeVars(key);
 }
 function platformTag(platform) {
   const color = /^#[0-9a-f]{3,8}$/i.test(platform.color) ? platform.color : "#4fd8ff";
   return `<span class="tag" style="color:${color}">${esc(platform.short)}</span>`;
 }
 function topBar() {
-  return `<div class="top"><a class="logo-link" href="#/" aria-label="${t("brand")}"><span class="logo" aria-hidden="true"><span class="l">${t("logo_a")}</span><span class="coin"></span><span class="l">${t("logo_b")}</span></span></a>
+  const badge = adminAuthed() ? `<span class="badge g-red">${t("admin")}</span>` : "";
+  return `<div class="top">${badge}<a class="logo-link" href="#/" aria-label="${t("brand")}"><span class="logo" aria-hidden="true"><span class="l">${t("logo_a")}</span><span class="coin"></span><span class="l">${t("logo_b")}</span></span></a>
     <a class="all label" href="#/boards">${t("all")}</a></div>`;
 }
 function frame(inner) {
@@ -651,6 +757,8 @@ function renderBoardsList(q) {
     <div class="chips" role="group" aria-label="${t("aria_filter_platform")}">${chips.join("")}</div>
     ${rows || `<div class="status label">${t("no_games")}</div>`}
     ${playerChips ? `<div class="section g-white">${t("players")}</div><div class="chips">${playerChips}</div>` : ""}
+    <div class="adminrow"><button class="btn ghost" data-act="addGame">${t("plus_game")}</button>
+      <button class="btn ghost" data-act="adminOpen" aria-pressed="${adminAuthed()}">${t(adminAuthed() ? "log_out" : "admin")}</button></div>
   </div>`);
 }
 
@@ -795,7 +903,7 @@ function renderFront() {
       <div class="strip">${tabs}</div>
       <button class="arr g-cyan" data-act="next"${single}>${t("next")}</button>
     </div>
-    <div class="dots" aria-hidden="true">${dots}</div>
+    <div class="dotsrow${adminAuthed() ? " admin" : ""}"><div class="dots" aria-hidden="true">${dots}</div>${adminAuthed() ? `<button class="addtab" data-act="addGame" aria-label="${t("aria_add_game")}">+</button>` : ""}</div>
     <div class="bezel">
       <h3 class="center g-white">${t("high_scores")}</h3>
       <div class="thead g-cyan"><span></span><span>${t("col_score")}</span><span>${t("col_name")}</span></div>
@@ -805,7 +913,7 @@ function renderFront() {
     ${PLAY.open ? (PLAY.screen === "initials" ? initialsHtml() : sheetHtml(game)) : ""}`;
   updateStrip();
   fillBoard(keepTop);
-  if (PLAY.open) app.querySelectorAll(".top,.tabs,.dots,.bezel,.foot").forEach(el => { el.inert = true; });
+  if (PLAY.open) app.querySelectorAll(".top,.tabs,.dotsrow,.dots,.bezel,.foot").forEach(el => { el.inert = true; });
 }
 
 // Moving between boards: update in place so the strip and the frame colour transition.
@@ -1088,6 +1196,326 @@ function closeCelebration() {
 }
 
 /* ============================================================
+   Catalog search (PLAN 2.7). Pure, so tests can call it through page.evaluate.
+   ============================================================ */
+// NFD without accents, lowercase, "&" as "and", anything else non-alphanumeric as a space, no leading "the ".
+function normTitle(s) {
+  return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, " " + "and" + " ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/^the /, "");
+}
+const SEARCH_META = new WeakMap();
+function searchMeta(entry) {
+  let m = SEARCH_META.get(entry);
+  if (!m) {
+    const title = normTitle(entry.t);
+    const sources = [title].concat(Array.isArray(entry.aka) ? entry.aka.map(normTitle) : []).filter(Boolean);
+    m = { title, sources: sources.map(text => ({ text, tokens: text.split(" ") })) };
+    SEARCH_META.set(entry, m);
+  }
+  return m;
+}
+// Every query token must start some token of the title or of one alias.
+function inOrder(qt, tokens) {
+  let from = 0;
+  return qt.every(q => { const i = tokens.findIndex((w, j) => j >= from && w.startsWith(q)); from = i + 1; return i >= 0; });
+}
+function catalogSearch(entries, query, existingTitles) {
+  const existing = new Set((existingTitles || []).map(normTitle));
+  const q = normTitle(query), qt = q ? q.split(" ") : [];
+  const hits = [];
+  (entries || []).forEach(entry => {
+    const meta = searchMeta(entry);
+    let rank = null;
+    meta.sources.forEach(src => {
+      if (!qt.every(tok => src.tokens.some(w => w.startsWith(tok)))) return;
+      const r = !q ? 3 : src.text === q ? 0 : src.text.startsWith(q) ? 1 : inOrder(qt, src.tokens) ? 2 : 3;
+      if (rank === null || r < rank) rank = r;
+    });
+    if (rank !== null) hits.push({ entry, meta, rank });
+  });
+  const alpha = (a, b) => a.meta.title < b.meta.title ? -1 : a.meta.title > b.meta.title ? 1 : 0;
+  hits.sort((a, b) => a.rank - b.rank || (q ? a.meta.title.length - b.meta.title.length : 0) || alpha(a, b));
+  return hits.slice(0, MAX_RESULTS).map(h => ({ ...h.entry, exists: existing.has(h.meta.title) }));
+}
+
+/* ============================================================
+   Admin gate and the add-game modal. The password prompt and the add-game sheet live in
+   #modal (outside #app) so #app can be made inert while one is open.
+   ============================================================ */
+const SS = {
+  get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} },
+  remove(k) { try { sessionStorage.removeItem(k); } catch (e) {} },
+};
+const modalHost = document.getElementById("modal");
+const MODAL = { type: null, returnKey: null };            // type: "admin", "game" or null
+const ADMIN = { value: "", busy: false, error: "", after: null };
+const GAME = {
+  platformId: null, query: "", picked: null, theme: null,   // picked: { t, icon, cat }
+  busy: false, status: "", error: "", body: null, unsure: false,
+  results: [], catalogs: {}, loading: {}, failed: {},
+};
+// hs_admin holds the Worker's 12-hour token, never the password.
+function adminToken() { return SS.get("hs_admin"); }
+function adminAuthed() { return !!adminToken(); }
+
+function themeVars(key) { return Object.entries(THEMES[key]).map(([k, v]) => `${k}:${v}`).join(";"); }
+function themeOr(key, platformId) { return THEMES[key] ? key : PLATFORM_DEFAULT_THEME[platformId] || "red"; }
+
+// Platform default; if another game on the platform has it, the next unused theme in table order.
+function suggestTheme(platformId) {
+  const keys = Object.keys(THEMES), start = themeOr(PLATFORM_DEFAULT_THEME[platformId], platformId);
+  const used = new Set(DB.games.filter(g => g.platform_id === platformId).map(g => g.theme));
+  if (!used.has(start)) return start;
+  for (let i = 1; i < keys.length; i++) {
+    const k = keys[(keys.indexOf(start) + i) % keys.length];
+    if (!used.has(k)) return k;
+  }
+  return start;
+}
+
+/* ---- modal shell ---- */
+function modalFocusKey() {
+  const a = document.activeElement;
+  if (!a || !modalHost.contains(a)) return null;
+  return { id: a.id, act: a.dataset && a.dataset.act, dataId: a.dataset && a.dataset.id };
+}
+function modalRefocus(k) {
+  if (!k) return;
+  const el = k.id ? document.getElementById(k.id)
+    : k.act ? modalHost.querySelector(`[data-act="${CSS.escape(k.act)}"]` + (k.dataId ? `[data-id="${CSS.escape(k.dataId)}"]` : "")) : null;
+  if (el && !el.disabled) el.focus({ preventScroll: true });
+}
+function renderModal(focusFirst) {
+  const keep = focusFirst ? null : modalFocusKey();
+  const sel = keep && keep.id && document.activeElement.setSelectionRange ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  modalHost.innerHTML = MODAL.type === "admin" ? adminHtml() : MODAL.type === "game" ? gameHtml() : "";
+  app.inert = !!MODAL.type;
+  const pw = document.getElementById("admin-pw");
+  if (pw) pw.value = ADMIN.value;                 // never in a value= attribute
+  if (focusFirst) {
+    const el = MODAL.type === "admin" ? document.getElementById("admin-pw") : modalHost.querySelector(".sheet");
+    if (el) el.focus({ preventScroll: true });
+  } else {
+    modalRefocus(keep);
+    const el = keep && keep.id && document.getElementById(keep.id);
+    if (el && sel) { try { el.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
+  }
+}
+function openModal(type) {
+  if (!MODAL.type) MODAL.returnKey = focusKey(document.activeElement);
+  MODAL.type = type;
+  renderModal(true);
+}
+function closeModal(restoreFocus = true) {
+  if (!MODAL.type) return;
+  MODAL.type = null; ADMIN.value = "";
+  modalHost.innerHTML = "";
+  app.inert = false;
+  const key = MODAL.returnKey; MODAL.returnKey = null;
+  if (!restoreFocus) return;
+  if (key) refocusKey(key);
+  if (!app.contains(document.activeElement) || document.activeElement === document.body) focusTarget("open");
+}
+
+/* ---- password prompt ---- */
+function requireAdmin(after) {
+  if (adminAuthed()) return after && after();
+  ADMIN.after = after || null; ADMIN.value = ""; ADMIN.error = ""; ADMIN.busy = false;
+  openModal("admin");
+}
+function adminHtml() {
+  const label = ADMIN.busy ? t("checking") : t("ok");
+  return `<div class="shade" data-act="mCancel"></div>
+    <div class="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(t("admin_title"))}">
+      <div class="g-white ttl">${t("admin_title")}</div>
+      <label class="g-cyan" for="admin-pw">${t("admin_enter")}</label>
+      <input id="admin-pw" class="field pw${ADMIN.error ? ' bad" aria-invalid="true' : ""}" type="password" autocomplete="current-password">
+      ${ADMIN.error ? `<div class="err g-red" role="alert">${esc(ADMIN.error)}</div>` : ""}
+      <button class="btn" data-act="adminOk"${ADMIN.busy ? " disabled" : ""}>${label}</button>
+      <button class="btn ghost" data-act="mCancel">${t("cancel")}</button>
+    </div>`;
+}
+async function adminSubmit() {
+  if (ADMIN.busy) return;
+  const input = document.getElementById("admin-pw");
+  ADMIN.value = input ? input.value : ADMIN.value;
+  if (!ADMIN.value.trim()) { ADMIN.error = t("wrong_password"); return renderModal(true); }
+  ADMIN.busy = true; ADMIN.error = ""; renderModal();
+  let res, data;
+  try {
+    res = await fetch(WORKER_URL + "/admin/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Highscore-Key": WRITE_KEY, "X-Highscore-Admin": ADMIN.value },
+      body: "{}",
+    });
+    data = await res.json().catch(() => ({}));
+  } catch (e) { ADMIN.busy = false; ADMIN.error = t("offline_retry"); return renderModal(true); }
+  ADMIN.busy = false;
+  if (res.ok && data.ok && data.token) {
+    SS.set("hs_admin", data.token); ADMIN.value = "";
+    const after = ADMIN.after; ADMIN.after = null;
+    render();                                   // shows the ADMIN badge and the + tab
+    return after ? after() : closeModal();
+  }
+  ADMIN.error = res.status === 403 ? t("wrong_password")
+    : res.status === 404 || (res.status === 500 && data.error === "not_configured") ? t("admin_not_set_up") : t("err_admin", res.status);
+  renderModal(true);
+}
+
+/* ---- add-game modal ---- */
+function startAddGame() { requireAdmin(openAddGame); }
+function openAddGame() {
+  const active = activePlatforms(), cur = DB.gameById[FRONT.gameId], filter = parseHash().q.get("platform");
+  const pick = id => active.some(p => p.id === id) ? id : null;
+  const pid = pick(filter) || pick(cur && cur.platform_id) || (active[0] || {}).id;
+  if (!pid) return;
+  Object.assign(GAME, { platformId: pid, query: "", picked: null, theme: null, busy: false, status: "", error: "", body: null, unsure: false, failed: {} });
+  loadCatalog(pid);
+  openModal("game");
+}
+async function loadCatalog(pid) {
+  if (GAME.catalogs[pid] || GAME.loading[pid]) return;
+  GAME.loading[pid] = true;
+  try {
+    if (!/^[a-z0-9]+$/.test(pid)) throw new Error("bad platform id");
+    const res = await fetch(`${CATALOG_DIR}/${pid}.json`);     // relative URL, never the GitHub API
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const d = await res.json();
+    if (!d || !Array.isArray(d.games)) throw new Error("bad catalog");
+    GAME.catalogs[pid] = d.games.filter(g => g && typeof g.t === "string" && g.t);
+  } catch (e) { GAME.failed[pid] = true; }
+  GAME.loading[pid] = false;
+  if (MODAL.type === "game" && GAME.platformId === pid) renderLower();
+}
+function existingTitles() { return DB.games.filter(g => g.platform_id === GAME.platformId).map(g => g.title); }
+
+function gameHtml() {
+  const chips = activePlatforms().map(p =>
+    `<button class="chip${p.id === GAME.platformId ? " on" : ""}" data-act="gmPlatform" data-id="${esc(p.id)}" aria-pressed="${p.id === GAME.platformId}">${esc(p.short)}</button>`).join("");
+  return `<div class="shade" data-act="mCancel"></div>
+    <div class="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(t("ag_title"))}">
+      <div class="g-white ttl">${t("ag_title")}</div>
+      <div class="g-cyan lbl">${t("ag_platform")}</div>
+      <div class="chips" role="group" aria-label="${t("ag_platform")}">${chips}</div>
+      <label class="g-yellow" for="gm-q" style="margin-top:0">${t("ag_search")}</label>
+      <input id="gm-q" class="field gm-q" type="text" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(GAME.query)}">
+      <div id="gm-lower">${lowerHtml()}</div>
+      <button class="btn ghost" data-act="mCancel">${t("cancel")}</button>
+    </div>`;
+}
+function renderLower() {
+  const el = document.getElementById("gm-lower");
+  if (!el) return;
+  const key = modalFocusKey();
+  el.innerHTML = lowerHtml();
+  if (key && key.act) modalRefocus(key);
+}
+function lowerHtml() {
+  return GAME.picked ? previewHtml() : resultsHtml();
+}
+function resultsHtml() {
+  const pid = GAME.platformId, query = GAME.query.trim();
+  GAME.results = catalogSearch(GAME.catalogs[pid], GAME.query, existingTitles());
+  const rows = GAME.results.map((r, k) => {
+    const icon = ICONS.includes(r.icon) ? r.icon : "cart";
+    return `<button class="gm-res${r.exists ? " off" : ""}" style="${themeVars(themeOr(r.theme, pid))}" data-act="gmPick" data-k="${k}"${r.exists ? " disabled" : ""}>
+      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${icon}"/></svg><span class="gm-t">${esc(r.t)}</span>
+      ${r.y ? `<span class="gm-y label">${esc(r.y)}</span>` : ""}${r.exists ? `<span class="gm-tag">${t("on_list")}</span>` : ""}</button>`;
+  }).join("");
+  const exact = query && GAME.results.some(r => normTitle(r.t) === normTitle(query));
+  const free = query && normTitle(query) && !exact
+    ? `<button class="gm-res free" data-act="gmFree"><span class="gm-t">${t("ag_use", esc(query.toUpperCase()))}</span></button>` : "";
+  const note = GAME.loading[pid] ? t("catalog_loading") : GAME.failed[pid] ? t("catalog_offline") : !GAME.results.length && !free ? t("no_match") : "";
+  return `${note ? `<div class="gm-note label">${note}</div>` : ""}<div class="gm-list">${rows}${free}</div>`;
+}
+function previewHtml() {
+  const p = GAME.picked;
+  const swatches = Object.keys(THEMES).map(k =>
+    `<button class="sw${k === GAME.theme ? " on" : ""}" style="${themeVars(k)}" data-act="gmTheme" data-id="${k}" aria-pressed="${k === GAME.theme}" aria-label="${esc(t("theme_" + k))}"></button>`).join("");
+  const label = GAME.busy ? t("ag_adding") : GAME.status === "busy" ? t("busy_retry") : GAME.status === "offline" ? t("offline_retry") : t("ag_add");
+  return `<div class="gm-prev" style="${themeVars(GAME.theme)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${p.icon}"/></svg>
+      <span class="g-game">${esc(p.t)}</span></div>
+    <div class="g-cyan lbl">${t("ag_theme")}</div>
+    <div class="swatches" role="group" aria-label="${t("ag_theme")}">${swatches}</div>
+    ${GAME.error ? `<div class="err g-red" role="alert">${esc(GAME.error)}</div>` : ""}
+    <button class="btn" id="gm-add" data-act="gmAdd"${GAME.busy ? " disabled" : ""}>${label}</button>`;
+}
+
+// Any change to the pick starts a new request body; a retry of the same pick resends the identical one.
+function touchGame() { GAME.body = null; GAME.status = ""; GAME.error = ""; GAME.unsure = false; }
+function pickResult(k) {
+  const r = GAME.results[k];
+  if (!r || r.exists) return;
+  GAME.picked = { t: r.t, icon: ICONS.includes(r.icon) ? r.icon : "cart", cat: true };
+  GAME.theme = THEMES[r.theme] ? r.theme : suggestTheme(GAME.platformId);
+  touchGame(); renderLower(); focusAdd();
+}
+function pickFree() {
+  const title = GAME.query.trim();
+  if (!title) return;
+  GAME.picked = { t: title, icon: "cart", cat: false };
+  GAME.theme = suggestTheme(GAME.platformId);
+  touchGame(); renderLower(); focusAdd();
+}
+function focusAdd() { const el = document.getElementById("gm-add"); if (el) el.focus({ preventScroll: true }); }
+
+function buildGameBody() {
+  const p = GAME.picked;
+  return { platform_id: GAME.platformId, title: p.t, theme: GAME.theme, icon: p.icon, from_catalog: p.cat, notes: "" };
+}
+async function submitGame() {
+  if (GAME.busy || !GAME.picked) return;
+  if (WRITE_KEY.startsWith("REPLACE_")) { GAME.error = t("err_no_key"); return renderLower(); }
+  GAME.body = GAME.body || buildGameBody();
+  const body = GAME.body;
+  GAME.busy = true; GAME.error = ""; GAME.status = ""; renderLower();
+  let res, data;
+  try {
+    res = await fetch(WORKER_URL + "/game", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Highscore-Key": WRITE_KEY, "X-Highscore-Admin": adminToken() || "" },
+      body: JSON.stringify(body),
+    });
+    data = await res.json().catch(() => ({}));
+  } catch (e) {
+    GAME.busy = false; GAME.status = "offline"; GAME.unsure = true;     // the reply may have been lost after the commit
+    return renderLower();
+  }
+  GAME.busy = false;
+  if (res.ok && data.ok) return gameAdded(data.game);
+  gameFailed(res.status, data, body);
+}
+// The game lands in hs_pending so it shows at once, even if the next read still returns the old games.csv.
+function gameAdded(game) {
+  addPending("games", game);
+  if (FILES_NOW) DB = buildDb(FILES_NOW) || DB;
+  FRONT.gameId = game.id;
+  GAME.picked = null; GAME.query = "";
+  const onList = parseHash().parts[0] === "boards" && !parseHash().parts[1];
+  closeModal(false);
+  FOCUS_NEXT = "open";
+  if (onList) location.hash = "#/"; else render();
+  showToast(t("game_added", game.title));
+}
+async function gameFailed(status, data, body) {
+  if (status === 403) {                         // the password changed: ask again, keep the half-finished form
+    SS.remove("hs_admin"); render();
+    return requireAdmin(() => openModal("game"));
+  }
+  if (status === 409 && data.error === "game_exists" && GAME.unsure) {
+    await refresh();
+    const found = DB.games.find(g => g.platform_id === body.platform_id && normTitle(g.title) === normTitle(body.title));
+    if (found) return gameAdded(found);
+  }
+  if (status === 503) GAME.status = "busy";
+  else if (status === 409 && data.error === "game_exists") GAME.error = t("exists");
+  else if (status === 400 && data.error === "invalid_field") GAME.error = STRINGS["err_field_" + data.field] ? t("err_field_" + data.field) : t("err_field");
+  else GAME.error = t("err_save", status);
+  renderLower();
+}
+
+/* ============================================================
    Events (delegated, so re-rendering never loses a handler)
    ============================================================ */
 const ACTIONS = {
@@ -1115,11 +1543,36 @@ const ACTIONS = {
     PLAY.newInitials = initialsText(); PLAY.playerId = null; PLAY.screen = "form"; FOCUS_NEXT = "sheet"; touch();
   },
   initBack() { PLAY.screen = "form"; FOCUS_NEXT = "sheet"; },
+  addGame() { startAddGame(); return false; },
+  adminOpen() {                                  // ADMIN in the ALL footer: log in, or log out when already in
+    if (adminAuthed()) { SS.remove("hs_admin"); render(); } else requireAdmin(null);
+    return false;
+  },
+  adminOk() { adminSubmit(); return false; },
+  mCancel() { closeModal(); return false; },
+  gmPlatform(d) {
+    if (d.id === GAME.platformId) return false;
+    GAME.platformId = d.id; GAME.picked = null; touchGame(); loadCatalog(d.id); renderModal();
+    return false;
+  },
+  gmPick(d) { pickResult(Number(d.k)); return false; },
+  gmFree() { pickFree(); return false; },
+  gmTheme(d) { GAME.theme = d.id; GAME.body = null; GAME.status = ""; renderLower(); return false; },
+  gmAdd() { submitGame(); return false; },
 };
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]");
   if (!el || !ACTIONS[el.dataset.act]) return;
   if (ACTIONS[el.dataset.act](el.dataset) !== false) render();
+});
+
+modalHost.addEventListener("input", e => {
+  const el = e.target;
+  if (el.id === "gm-q") {
+    GAME.query = el.value;
+    if (GAME.picked) { GAME.picked = null; touchGame(); }
+    renderLower();
+  } else if (el.id === "admin-pw") { ADMIN.value = el.value; el.classList.remove("bad"); el.removeAttribute("aria-invalid"); }
 });
 
 app.addEventListener("input", e => {
@@ -1143,6 +1596,11 @@ document.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (celebrationOpen()) {
     if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); closeCelebration(); }
+    return;
+  }
+  if (MODAL.type) {
+    if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+    else if (e.key === "Enter" && e.target.id === "admin-pw") { e.preventDefault(); adminSubmit(); }
     return;
   }
   if (PLAY.open && PLAY.screen === "initials") {
@@ -1279,7 +1737,7 @@ if (window.visualViewport) {
   vv.addEventListener("scroll", lift);
 }
 
-window.addEventListener("hashchange", () => { PLAY.open = false; PLAY.screen = "form"; render(); });
+window.addEventListener("hashchange", () => { closeModal(false); PLAY.open = false; PLAY.screen = "form"; render(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshIfStale(); });
 window.addEventListener("focus", refreshIfStale);
 

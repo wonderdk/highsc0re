@@ -10,9 +10,9 @@
  * Secrets (Cloudflare dashboard or `wrangler secret put`, never in wrangler.toml):
  *   GITHUB_TOKEN   fine-grained PAT, Contents: Read and write on wonderdk/highsc0re
  *   HIGHSCORE_KEY  must match WRITE_KEY in ../index.html
- *   ADMIN_PASSWORD used by the admin routes (M5, not built yet)
+ *   ADMIN_PASSWORD used by the admin routes (X-Highscore-Admin header)
  *
- * M2 serves POST /score only.
+ * Routes: POST /score, POST /admin/check, POST /game.
  */
 
 import { COLUMNS, parseCSV, buildCsv } from "./csv.js";
@@ -26,6 +26,10 @@ const MAX_BODY_BYTES = 4096;
 const MAX_ATTEMPTS = 5;
 const MAX_VALUE = 9999999999;
 const MIN_PLAYED_AT = "1985-01-01";
+// Keep identical to THEMES and ICONS in ../../index.html (a test compares them).
+const THEMES = ["dmg", "red", "gold", "sky", "pink", "violet", "lava", "mint"];
+const ICONS = ["brick", "three", "lblock", "pill", "cart", "ball", "car", "ship", "sword", "gem", "flag"];
+const ADMIN_ROUTES = ["/admin/check", "/game"];
 
 
 export default {
@@ -38,8 +42,11 @@ export default {
     }
     try {
       const path = new URL(request.url).pathname.replace(/\/+$/, "");
-      if (path !== "/score") return fail(404, "not_found", "Unknown route");
+      if (path !== "/score" && !ADMIN_ROUTES.includes(path)) return fail(404, "not_found", "Unknown route");
+      if (ADMIN_ROUTES.includes(path)) await checkAdmin(request, env, path);
       const body = await readBody(request);
+      if (path === "/admin/check") return json({ ok: true, token: await mintToken(env.ADMIN_PASSWORD.trim()) });
+      if (path === "/game") return json(await addGame(env, validateGame(body)));
       return json(await addScore(env, validateScore(body)));
     } catch (e) {
       if (e instanceof ApiError) return fail(e.status, e.code, e.message, e.field);
@@ -112,20 +119,15 @@ function validateScore(body) {
 }
 
 /* ---------- the write ---------- */
-async function addScore(env, input) {
-  let waited = 0;
+// Read everything at one commit, plan the change, commit it. `plan(tables)` returns
+// { files, message, respond(sha) } or { done: response } to write nothing.
+async function writeWithRetry(env, names, plan) {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const snap = await readSnapshot(env, ["games", "players", "scores"]);
-    const plan = planScore(snap.tables, input);
-    if (plan.duplicate) return scoreResponse(plan, null, true);
-
-    const files = { "scores": plan.tables.scores };
-    if (plan.playerCreated) files.players = plan.tables.players;
-    const message = `Score: ${plan.score.player_id} ${plan.score.game_id} ${plan.score.value}` +
-      (plan.playerCreated ? ` (+player ${plan.score.player_id})` : "");
-
-    const result = await commitFiles(env, snap, files, message);
-    if (result.sha) return scoreResponse(plan, result.sha, false);
+    const snap = await readSnapshot(env, names);
+    const step = plan(snap.tables);
+    if (step.done) return step.done;
+    const result = await commitFiles(env, snap, step.files, step.message);
+    if (result.sha) return step.respond(result.sha);
     // Ref update rejected: someone else committed first. Back off with jitter, re-read, retry.
     if (attempt < MAX_ATTEMPTS) {
       const base = Number(env.RETRY_BASE_MS == null ? 100 : env.RETRY_BASE_MS);
@@ -133,6 +135,109 @@ async function addScore(env, input) {
     }
   }
   throw new ApiError(503, "busy", "Busy, try again");
+}
+
+function addScore(env, input) {
+  return writeWithRetry(env, ["games", "players", "scores"], tables => {
+    const plan = planScore(tables, input);
+    if (plan.duplicate) return { done: scoreResponse(plan, null, true) };
+    const files = { scores: plan.tables.scores };
+    if (plan.playerCreated) files.players = plan.tables.players;
+    const message = `Score: ${plan.score.player_id} ${plan.score.game_id} ${plan.score.value}` +
+      (plan.playerCreated ? ` (+player ${plan.score.player_id})` : "");
+    return { files, message, respond: sha => scoreResponse(plan, sha, false) };
+  });
+}
+
+/* ---------- admin + games (PLAN 2.5) ---------- */
+// /admin/check trades the password for a 12-hour token: exp + "." + base64url(HMAC-SHA256(password, exp)).
+// Every other admin route accepts only that token, so the page never has to keep the password.
+const TOKEN_TTL_S = 12 * 3600;
+const MAX_ADMIN_HEADER = 256;
+const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function sign(secret, text) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
+}
+async function mintToken(secret) {
+  const exp = String(Math.floor(Date.now() / 1000) + TOKEN_TTL_S);
+  return exp + "." + await sign(secret, exp);
+}
+// Hash both sides first so the compare never depends on length, then compare the digests in constant time.
+async function safeEqual(a, b) {
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([a, b].map(v => crypto.subtle.digest("SHA-256", enc.encode(v))));
+  if (crypto.subtle.timingSafeEqual) return crypto.subtle.timingSafeEqual(x, y);
+  const u = new Uint8Array(x), v = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < u.length; i++) diff |= u[i] ^ v[i];
+  return diff === 0;
+}
+async function validToken(secret, token) {
+  const m = /^(\d{1,12})\.([A-Za-z0-9_-]{20,64})$/.exec(token);
+  if (!m || Number(m[1]) <= Date.now() / 1000) return false;
+  return safeEqual(token, m[1] + "." + await sign(secret, m[1]));
+}
+async function checkAdmin(request, env, path) {
+  const secret = (env.ADMIN_PASSWORD || "").trim();
+  if (!secret) throw new ApiError(500, "not_configured", "Server not configured");
+  const header = (request.headers.get("X-Highscore-Admin") || "").trim();
+  const forbidden = new ApiError(403, "forbidden", "Wrong password");
+  if (!header || header.length > MAX_ADMIN_HEADER) throw forbidden;
+  if (await validToken(secret, header)) return;
+  if (path === "/admin/check" && await safeEqual(header, secret)) return;      // the raw password works only here
+  throw forbidden;
+}
+
+function validateGame(body) {
+  if (typeof body.platform_id !== "string" || !/^[a-z0-9]{1,12}$/.test(body.platform_id)) throw invalid("platform_id");
+  const title = cleanText(body.title, "title", 80);
+  if (!title || !slug(title)) throw invalid("title");
+  if (!THEMES.includes(body.theme)) throw invalid("theme");
+  if (body.icon != null && !ICONS.includes(body.icon)) throw invalid("icon");
+  if (body.from_catalog != null && typeof body.from_catalog !== "boolean") throw invalid("from_catalog");
+  return { platform_id: body.platform_id, title, theme: body.theme, icon: body.icon || "cart", notes: cleanText(body.notes, "notes", 140) };
+}
+
+// lowercase, ae/oe/aa, strip accents, non-alphanumerics to "-", trim, cap 40 (PLAN 2.2)
+function slug(title) {
+  return title.toLowerCase().replace(/æ/g, "ae").replace(/ø/g, "oe").replace(/å/g, "aa")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+}
+// Same normalisation as normTitle() in ../../index.html: accents, case, punctuation, leading "The".
+function normTitle(s) {
+  return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/^the /, "");
+}
+const sameTitle = (a, b) => normTitle(a) === normTitle(b);
+
+function planGame(tables, input) {
+  const platform = tables.platforms.find(p => p.id === input.platform_id);
+  if (!platform || platform.active !== "1") throw new ApiError(404, "not_found", "Unknown or inactive platform", "platform_id");
+  const onPlatform = tables.games.filter(g => g.platform_id === input.platform_id);
+  if (onPlatform.some(g => sameTitle(g.title, input.title))) throw new ApiError(409, "game_exists", "Already on the list", "title");
+
+  // Different titles can share a slug: add -2, -3 ... to the slug part.
+  const base = slug(input.title);
+  // Ids already used by scores count as taken too, so an old score can never attach to a new game.
+  const taken = new Set(tables.games.map(g => g.id).concat(tables.scores.map(r => r.game_id)));
+  let id = `${base}-${input.platform_id}`;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}-${input.platform_id}`;
+
+  const maxSort = tables.games.reduce((m, g) => /^-?\d+$/.test(g.sort) ? Math.max(m, Number(g.sort)) : m, 0);
+  const game = {
+    id, platform_id: input.platform_id, title: input.title, score_type: "points", theme: input.theme,
+    icon: input.icon, sort: String(maxSort + 10), notes: input.notes, created_at: new Date().toISOString(),
+  };
+  return game;
+}
+
+function addGame(env, input) {
+  return writeWithRetry(env, ["platforms", "games", "scores"], tables => {
+    const game = planGame(tables, input);
+    return { files: { games: tables.games.concat(game) }, message: `Game: ${game.id}`, respond: sha => ({ ok: true, game, commit: sha }) };
+  });
 }
 
 // Idempotency first, then the rest of the checks. Returns the new tables, or { duplicate }.

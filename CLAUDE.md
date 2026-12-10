@@ -38,8 +38,9 @@ All CSVs live in `data/`.
   flow and filters.
 
 `games.csv`: `id,platform_id,title,score_type,theme,icon,sort,notes,created_at`
-- `icon`: a pixel-icon key (`brick three lblock pill`, with `cart` as the fallback for
-  empty or unknown values).
+- `icon`: a pixel-icon key. The title icons are `brick three lblock pill` and the genre
+  icons (from M4) are `ball car ship sword gem flag`. `cart` is the fallback for empty or
+  unknown values. Keep `ICONS` identical in `index.html` and the Worker.
 - `sort`: an integer that orders the front-page strip (steps of 10). Rows without it come
   last, in CSV order.
 - Keep `COLUMNS` identical in `index.html` and `worker/src/csv.js`.
@@ -49,6 +50,9 @@ All CSVs live in `data/`.
   `--game`/`--game-glow`. There is no cover art.
 - Games are added only by the admin (password), picking from the static title catalog in
   `data/catalog/<platform>.json` (free text allowed).
+- The catalog is a curated list (100–150 well-known NA/EU titles per **active** platform),
+  written by hand with titles only, no scraping. Each entry suggests a `theme` and an `icon`.
+  It is fetched by relative URL, never through the GitHub API.
 
 `players.csv`: `id,name,created_at`. **Players are 3-character arcade initials** (A–Z, 0–9,
 stored uppercase, e.g. `SKC`). `id` = lowercase initials. Initials are unique: a taken
@@ -116,7 +120,8 @@ commit. Commit messages from the Worker read like `Score: skc tetris-gb 123456`.
   and the scrollbar.
 - **No trademarked logos, box art or game sprites.** Draw your own 16×16 pixel icons in
   SVG: a brick (SMB), a block with a "3" (SMB3), a solid L (Tetris), a two-colour pill
-  (Dr. Mario), and a generic cartridge for the rest.
+  (Dr. Mario), generic genre shapes (ball, car, ship, sword, gem, flag), and a cartridge for
+  the rest.
 - Touch targets ≥ 44px. Contrast that is readable on a phone in a dim living room.
 - UI language: English. Keep text short, and keep all strings in one `STRINGS` object.
 

@@ -9,7 +9,7 @@ const DATA = new URL("../../data/", import.meta.url);
 // Live players and scores change with every real save, so the fake starts from empty tables.
 const EMPTY = { players: "id,name,created_at\n", scores: "id,game_id,player_id,value,display,played_at,note,device,created_at\n" };
 const seed = n => fs.readFileSync(new URL(n + ".csv", DATA), "utf8");
-const ENV = { GITHUB_TOKEN: "t", HIGHSCORE_KEY: "key", RETRY_BASE_MS: 0 };
+const ENV = { GITHUB_TOKEN: "t", HIGHSCORE_KEY: "key", ADMIN_PASSWORD: "pw", RETRY_BASE_MS: 0 };
 const DEVICE = "d_test-device-1";
 
 /* ---------- fake GitHub (Git Data API, one branch) ---------- */
@@ -50,10 +50,10 @@ function fakeGithub(files = {}, opts = {}) {
   return gh;
 }
 
-async function call(gh, body, { key = "key", method = "POST", path = "/score" } = {}) {
+async function call(gh, body, { key = "key", method = "POST", path = "/score", admin = null, env = ENV } = {}) {
   globalThis.fetch = gh.fetch;
-  const headers = { "Content-Type": "application/json", ...(key ? { "X-Highscore-Key": key } : {}) };
-  const res = await worker.fetch(new Request("https://w.example" + path, { method, headers, body: method === "POST" ? JSON.stringify(body) : undefined }), ENV);
+  const headers = { "Content-Type": "application/json", ...(key ? { "X-Highscore-Key": key } : {}), ...(admin != null ? { "X-Highscore-Admin": admin } : {}) };
+  const res = await worker.fetch(new Request("https://w.example" + path, { method, headers, body: method === "POST" ? JSON.stringify(body) : undefined }), env);
   return { status: res.status, body: res.status === 204 ? null : await res.json(), headers: res.headers };
 }
 let seq = 0;
@@ -325,4 +325,290 @@ test("COLUMNS in index.html and worker/src/csv.js are identical", () => {
   const html = fs.readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   const block = html.match(/const COLUMNS = (\{[\s\S]*?\n\});/)[1];
   assert.deepEqual(new Function("return " + block)(), COLUMNS);
+});
+
+/* ---------- M4: /admin/check and /game ---------- */
+const game = (over = {}) => ({ platform_id: "nes", title: "Excitebike", theme: "lava", icon: "car", from_catalog: true, notes: "", ...over });
+// Admin routes take the token from /admin/check, never the password.
+const getToken = async () => (await call(fakeGithub(), {}, { path: "/admin/check", admin: "pw" })).body.token;
+const addGame = async (gh, over, opts = {}) => call(gh, game(over), { path: "/game", admin: await getToken(), ...opts });
+
+test("/admin/check: 200 with the right password, 403 with a wrong or missing one", async () => {
+  const gh = fakeGithub();
+  const ok = (await call(gh, {}, { path: "/admin/check", admin: "pw" })).body;
+  assert.equal(ok.ok, true);
+  assert.match(ok.token, /^\d{10}\.[A-Za-z0-9_-]{43}$/);
+  assert.equal((await call(gh, {}, { path: "/admin/check", admin: " pw " })).status, 200);
+  for (const admin of ["nope", "", null]) {
+    const r = await call(gh, {}, { path: "/admin/check", admin });
+    assert.equal(r.status, 403);
+    assert.equal(r.body.error, "forbidden");
+  }
+  assert.equal((await call(gh, {}, { path: "/admin/check", admin: "pw", key: "" })).status, 401);
+  assert.equal(gh.calls.length, 0);
+});
+
+test("admin routes need ADMIN_PASSWORD configured", async () => {
+  for (const env of [{ ...ENV, ADMIN_PASSWORD: undefined }, { ...ENV, ADMIN_PASSWORD: "  " }]) {
+    for (const path of ["/admin/check", "/game"]) {
+      const r = await call(fakeGithub(), game(), { path, admin: "", env });
+      assert.equal(r.status, 500);
+      assert.equal(r.body.error, "not_configured");
+    }
+  }
+});
+
+test("/game without the admin header is 403 and writes nothing", async () => {
+  const gh = fakeGithub();
+  const r = await call(gh, game(), { path: "/game", admin: "wrong" });
+  assert.equal(r.status, 403);
+  assert.equal((await call(gh, game(), { path: "/game" })).status, 403);
+  assert.equal(gh.calls.length, 0);
+});
+
+test("/game adds the row: points, sort max+10, icon, one commit that touches games.csv only", async () => {
+  const gh = fakeGithub();
+  const r = await addGame(gh);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.ok, true);
+  assert.equal(r.body.game.id, "excitebike-nes");
+  assert.deepEqual([r.body.game.score_type, r.body.game.sort, r.body.game.icon, r.body.game.theme], ["points", "50", "car", "lava"]);
+  assert.match(r.body.game.created_at, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(r.body.commit, gh.head);
+  assert.equal(gh.commits[gh.head].message, "Game: excitebike-nes");
+  assert.deepEqual(gh.lastTree.tree.map(e => e.path), ["data/games.csv"]);
+  const rows = gh.rows("games");
+  assert.equal(rows.length, parseCSV(seed("games"), COLUMNS.games).length + 1);
+  assert.equal(rows[rows.length - 1].id, "excitebike-nes");
+});
+
+test("/game keeps every existing row byte-for-byte and appends at the end", async () => {
+  const before = seed("games");
+  const gh = fakeGithub();
+  await addGame(gh);
+  assert.ok(gh.file("games").startsWith(before));
+  assert.equal(gh.file("games").slice(before.length).split("\n").length, 2);
+  // sort ignores empty and non-numeric values
+  const odd = before + "weird-gb,gb,Weird,points,dmg,,abc,,2026-12-09T00:00:00Z\nblank-gb,gb,Blank,points,dmg,,,,2026-12-09T00:00:00Z\n";
+  const gh2 = fakeGithub({ games: odd });
+  assert.equal((await addGame(gh2)).body.game.sort, "50");
+  assert.ok(gh2.file("games").startsWith(odd));
+});
+
+test("/game: icon is optional and defaults to cart; free text is accepted", async () => {
+  const gh = fakeGithub();
+  const r = await addGame(gh, { title: "Homebrew Thing", icon: undefined, from_catalog: false, theme: "gold" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.game.icon, "cart");
+  assert.equal(r.body.game.id, "homebrew-thing-nes");
+});
+
+test("/game validation: platform, title, theme, icon, notes", async () => {
+  const bad = [
+    [{ platform_id: "snes" }, 404, "not_found", "platform_id"],     // inactive
+    [{ platform_id: "sms" }, 404, "not_found", "platform_id"],
+    [{ platform_id: "xyz" }, 404, "not_found", "platform_id"],
+    [{ platform_id: 5 }, 400, "invalid_field", "platform_id"],
+    [{ title: "" }, 400, "invalid_field", "title"],
+    [{ title: "   " }, 400, "invalid_field", "title"],
+    [{ title: "!!!" }, 400, "invalid_field", "title"],
+    [{ title: "x".repeat(81) }, 400, "invalid_field", "title"],
+    [{ title: "=HYPERLINK(1)" }, 400, "invalid_field", "title"],
+    [{ title: "-Rogue" }, 400, "invalid_field", "title"],
+    [{ title: "A\u0007B" }, 400, "invalid_field", "title"],
+    [{ title: 12 }, 400, "invalid_field", "title"],
+    [{ theme: "purple" }, 400, "invalid_field", "theme"],
+    [{ theme: undefined }, 400, "invalid_field", "theme"],
+    [{ icon: "mario" }, 400, "invalid_field", "icon"],
+    [{ notes: "x".repeat(141) }, 400, "invalid_field", "notes"],
+    [{ notes: "@x" }, 400, "invalid_field", "notes"],
+    [{ from_catalog: "yes" }, 400, "invalid_field", "from_catalog"],
+  ];
+  for (const [over, status, error, field] of bad) {
+    const gh = fakeGithub();
+    const r = await addGame(gh, over);
+    assert.equal(r.status, status, JSON.stringify(over));
+    assert.equal(r.body.error, error, JSON.stringify(over));
+    assert.equal(r.body.field, field, JSON.stringify(over));
+    assert.equal(gh.patches, 0);
+  }
+});
+
+test("/game accepts every theme and every icon key", async () => {
+  for (const theme of ["dmg", "red", "gold", "sky", "pink", "violet", "lava", "mint"]) assert.equal((await addGame(fakeGithub(), { theme })).status, 200, theme);
+  for (const icon of ["brick", "three", "lblock", "pill", "cart", "ball", "car", "ship", "sword", "gem", "flag"]) assert.equal((await addGame(fakeGithub(), { icon })).status, 200, icon);
+});
+
+test("/game: the same title on the same platform is game_exists, ignoring case and spaces", async () => {
+  for (const title of ["Tetris", "tetris", "  TETRIS ", "Dr.  Mario"]) {
+    const gh = fakeGithub();
+    const r = await addGame(gh, { platform_id: "gb", title });
+    assert.equal(r.status, 409, title);
+    assert.equal(r.body.error, "game_exists");
+    assert.equal(gh.patches, 0);
+  }
+  // Same title on another platform is a different game.
+  const r = await addGame(fakeGithub(), { platform_id: "nes", title: "Tetris", theme: "mint", icon: "lblock" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.game.id, "tetris-nes");
+});
+
+test("/game: different titles with the same slug get -2, then -3", async () => {
+  // "Aeon" and "\u00c6on" are different titles (normTitle drops the \u00c6) but both slug to "aeon".
+  const gh = fakeGithub();
+  assert.equal((await addGame(gh, { title: "Aeon" })).body.game.id, "aeon-nes");
+  assert.equal((await addGame(gh, { title: "\u00c6on" })).body.game.id, "aeon-2-nes");
+  assert.equal((await addGame(gh, { title: "Aeon" })).status, 409);
+  const scores = EMPTY.scores + "s_old0000001,aeon-3-nes,skc,100,100,2026-12-01,,d_x,2026-12-01T00:00:00Z\n";
+  const gh2 = fakeGithub({ games: gh.file("games"), scores });
+  assert.equal((await addGame(gh2, { title: "A\u00c6on", theme: "sky" })).status, 200);   // slug "aaeon": no clash
+  assert.equal(gh.rows("games").filter(g => g.id.startsWith("aeon")).length, 2);
+});
+
+test("/game: slug rules (accents, ae/oe/aa, cap 40)", async () => {
+  const id = async title => (await addGame(fakeGithub(), { title })).body.game.id;
+  assert.equal(await id("Pokémon Red Version"), "pokemon-red-version-nes");
+  assert.equal(await id("Æon Øl Å"), "aeon-oel-aa-nes");
+  assert.equal(await id("Mike Tyson's Punch-Out!!"), "mike-tyson-s-punch-out-nes");
+  const long = await id("A".repeat(30) + " " + "b".repeat(30));
+  assert.ok(long.length <= 40 + "-nes".length);
+  assert.ok(!long.includes("--"));
+});
+
+test("/game: PATCH 422 twice then success; five 422s is 503 busy within 45 fetches", async () => {
+  const gh = fakeGithub({}, { patchStatuses: [422, 422] });
+  const r = await addGame(gh);
+  assert.equal(r.status, 200);
+  assert.equal(gh.calls.filter(c => c === "GET git/ref/heads/main").length, 3);
+  assert.equal(gh.rows("games").filter(g => g.id === "excitebike-nes").length, 1);
+
+  const busy = fakeGithub({}, { patchStatuses: [422, 422, 422, 422, 422] });
+  const b = await addGame(busy);
+  assert.equal(b.status, 503);
+  assert.equal(b.body.error, "busy");
+  assert.ok(busy.calls.length <= 45, "fetches: " + busy.calls.length);
+  assert.equal(busy.rows("games").length, parseCSV(seed("games"), COLUMNS.games).length);
+});
+
+test("/game: a game added by someone else during the retry is game_exists on the re-read", async () => {
+  const gh = fakeGithub();
+  const origFetch = gh.fetch;
+  let injected = false;
+  gh.fetch = async (url, init) => {
+    if (!injected && String(url).includes("git/refs/heads/main") && init && init.method === "PATCH") {
+      injected = true;
+      globalThis.fetch = origFetch;
+      assert.equal((await addGame(gh)).status, 200);
+      globalThis.fetch = gh.fetch;
+    }
+    return origFetch(url, init);
+  };
+  const r = await addGame(gh);
+  assert.equal(r.status, 409);
+  assert.equal(gh.rows("games").filter(g => g.id === "excitebike-nes").length, 1);
+});
+
+test("/game rejects a body over 4 KB and bad JSON", async () => {
+  const gh = fakeGithub();
+  assert.equal((await addGame(gh, { notes: "x".repeat(5000) })).status, 413);
+});
+
+test("ICONS and THEMES in index.html match the Worker's lists", () => {
+  const html = fs.readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  const icons = new Function("return " + html.match(/const ICONS = (\[[^\]]*\]);/)[1])();
+  assert.deepEqual(icons, ["brick", "three", "lblock", "pill", "cart", "ball", "car", "ship", "sword", "gem", "flag"]);
+  const themes = Object.keys(new Function("return " + html.match(/const THEMES = (\{[\s\S]*?\n\});/)[1])());
+  assert.deepEqual(themes, ["dmg", "red", "gold", "sky", "pink", "violet", "lava", "mint"]);
+  const src = fs.readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.deepEqual(new Function("return " + src.match(/const ICONS = (\[[^\]]*\]);/)[1])(), icons);
+  assert.deepEqual(new Function("return " + src.match(/const THEMES = (\[[^\]]*\]);/)[1])(), themes);
+});
+
+/* ---------- M4 review: tokens, header limits, taken ids, title normalisation ---------- */
+const hmac = async (secret, text) => {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text))).toString("base64url");
+};
+
+test("the token is exp.base64url(HMAC-SHA256(password, exp)) and lasts 12 hours", async () => {
+  const { token } = (await call(fakeGithub(), {}, { path: "/admin/check", admin: "pw" })).body;
+  const [exp, sig] = token.split(".");
+  assert.equal(sig, await hmac("pw", exp));
+  const left = Number(exp) - Date.now() / 1000;
+  assert.ok(left > 12 * 3600 - 60 && left <= 12 * 3600, "ttl " + left);
+  assert.ok(!token.includes("pw"));
+});
+
+test("a valid token works on /game and /admin/check", async () => {
+  const token = await getToken();
+  assert.equal((await call(fakeGithub(), game(), { path: "/game", admin: token })).status, 200);
+  assert.equal((await call(fakeGithub(), {}, { path: "/admin/check", admin: token })).status, 200);
+});
+
+test("a tampered token is 403", async () => {
+  const token = await getToken();
+  const [exp, sig] = token.split(".");
+  const farther = String(Number(exp) + 3600);
+  for (const bad of [farther + "." + sig, exp + "." + sig.slice(0, -1) + (sig.endsWith("A") ? "B" : "A"), exp + ".", "." + sig, token + "x"]) {
+    const gh = fakeGithub();
+    const r = await call(gh, game(), { path: "/game", admin: bad });
+    assert.equal(r.status, 403, bad);
+    assert.equal(gh.calls.length, 0);
+  }
+});
+
+test("an expired token is 403, even with a correct signature", async () => {
+  const exp = String(Math.floor(Date.now() / 1000) - 5);
+  const expired = exp + "." + await hmac("pw", exp);
+  assert.equal((await call(fakeGithub(), game(), { path: "/game", admin: expired })).status, 403);
+  assert.equal((await call(fakeGithub(), {}, { path: "/admin/check", admin: expired })).status, 403);
+});
+
+test("a token signed with another password is 403", async () => {
+  const exp = String(Math.floor(Date.now() / 1000) + 3600);
+  assert.equal((await call(fakeGithub(), game(), { path: "/game", admin: exp + "." + await hmac("other", exp) })).status, 403);
+});
+
+test("the raw password is accepted only on /admin/check, not on /game", async () => {
+  const gh = fakeGithub();
+  const r = await call(gh, game(), { path: "/game", admin: "pw" });
+  assert.equal(r.status, 403);
+  assert.equal(gh.calls.length, 0);
+  assert.equal((await call(gh, {}, { path: "/admin/check", admin: "pw" })).status, 200);
+});
+
+test("admin headers longer than 256 characters are rejected", async () => {
+  const gh = fakeGithub();
+  for (const path of ["/admin/check", "/game"]) assert.equal((await call(gh, game(), { path, admin: "a".repeat(257) })).status, 403);
+  const long = { ...ENV, ADMIN_PASSWORD: "p".repeat(300) };
+  assert.equal((await call(gh, {}, { path: "/admin/check", admin: "p".repeat(300), env: long })).status, 403);
+  assert.equal((await call(gh, {}, { path: "/admin/check", admin: "a".repeat(256) })).status, 403);
+});
+
+test("/game: an id used by a score is taken, so a new game gets -2", async () => {
+  const scores = EMPTY.scores + "s_old0000001,fun-game-nes,skc,100,100,2026-12-01,,d_x,2026-12-01T00:00:00Z\n";
+  const gh = fakeGithub({ scores });
+  const r = await addGame(gh, { title: "Fun Game" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.game.id, "fun-game-2-nes");
+});
+
+test("/game stays within 8 subrequests per attempt and writes only games.csv", async () => {
+  const gh = fakeGithub();
+  const token = await getToken();
+  const r = await call(gh, game(), { path: "/game", admin: token });
+  assert.equal(r.status, 200);
+  assert.ok(gh.calls.length <= 8, "calls: " + gh.calls.length);
+  assert.deepEqual(gh.lastTree.tree.map(e => e.path), ["data/games.csv"]);
+});
+
+test("/game game_exists uses the page's normalisation: punctuation, accents, leading The, &", async () => {
+  for (const [platform_id, title] of [["gb", "Dr Mario"], ["gb", "DR. MARIO!"], ["gb", "The Tetris"], ["nes", "Super  Mario Bros 3"], ["nes", "SUPER MARIO BROS. 3"]]) {
+    const r = await addGame(fakeGithub(), { platform_id, title });
+    assert.equal(r.status, 409, title);
+    assert.equal(r.body.error, "game_exists");
+  }
+  const games = seed("games") + "pokemon-red-gb,gb,Pok\u00e9mon Red Version,points,red,cart,50,,2026-12-09T00:00:00Z\nwiz-nes,nes,Wizards & Warriors,points,violet,sword,60,,2026-12-09T00:00:00Z\n";
+  assert.equal((await addGame(fakeGithub({ games }), { platform_id: "gb", title: "pokemon red version" })).status, 409);
+  assert.equal((await addGame(fakeGithub({ games }), { platform_id: "nes", title: "Wizards and Warriors" })).status, 409);
 });

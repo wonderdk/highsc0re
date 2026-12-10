@@ -23,9 +23,8 @@ retro colour theme instead of cover art.
 ```
 index.html                    single page, inline CSS + JS, no framework, no build
 data/platforms.csv  data/games.csv  data/players.csv  data/scores.csv
-data/catalog/gb.json  nes.json  sms.json  snes.json      (M4, static title lists)
-worker/src/index.js  worker/wrangler.toml  worker/test/worker.test.mjs
-tools/catalog/build-catalog.mjs                          (M4, one-off dev script, no deps)
+data/catalog/gb.json  data/catalog/nes.json             (M4, curated static title lists)
+worker/src/index.js  worker/src/csv.js  worker/wrangler.toml  worker/test/worker.test.mjs
 tests/                        Playwright + node --test (tester only; own package.json)
 manifest.json  sw.js  icon.svg  icon-192.png  icon-512.png  (M6)
 ```
@@ -55,7 +54,7 @@ manifest.json  sw.js  icon.svg  icon-192.png  icon-512.png  (M6)
   |---|---|
   | `#/` or empty | the **front page**: the swipeable scoreboard, opening on the most recently scored game |
   | `#/boards/<game_id>` | the front page, opening on that game (deep link) |
-  | `#/boards` | the all-games list (platform filter; admin and export footer from M5) |
+  | `#/boards` | the all-games list (platform filter; admin and `+ GAME` footer from M4, export from M5) |
   | `#/player/<player_id>` | the player page |
   | `#/play` | legacy: `replaceState` to `#/` |
 
@@ -98,7 +97,7 @@ manifest.json  sw.js  icon.svg  icon-192.png  icon-512.png  (M6)
   - Rows with an empty or non-numeric `sort` come after all the numbered ones, in CSV row
     order.
   - Use steps of 10 so a game can be slotted in between.
-  - `/game` (M5) appends with `max(sort) + 10`.
+  - `/game` (M4) appends with `max(sort) + 10`.
 - **Old rows still work.** Both parsers are header-driven and fill missing columns with `""`,
   so a `games.csv` without `icon`/`sort` parses fine in the page and the Worker, and comes out
   in CSV row order with the `cart` icon.
@@ -157,10 +156,16 @@ manifest.json  sw.js  icon.svg  icon-192.png  icon-512.png  (M6)
 | `lava` | LAVA ORANGE | `#ff8a3d` | `#ff4b00` |
 | `mint` | ICE MINT | `#5fffd0` | `#00d8a0` |
 
-**Suggested theme for a new game:** start from the platform default (`gb→dmg`, `nes→red`,
-`sms→sky`, `snes→violet`). If another game on that platform already uses it, move to the next
-theme in table order (wrapping round) that isn't used on the platform yet. If all 8 are used,
-keep the platform default. The rule is deterministic, so it can be tested.
+**Suggested theme for a new game:**
+- A **catalog pick** uses the catalog entry's `theme` (2.7).
+- A **free-text title** uses the platform rule:
+  - start from the platform default (`gb→dmg`, `nes→red`, `sms→sky`, `snes→violet`, i.e.
+    `PLATFORM_DEFAULT_THEME`);
+  - if another game on that platform already uses it, move to the next theme in table order
+    (wrapping round) that isn't used on the platform yet;
+  - if all 8 are used, keep the platform default.
+- The admin can always pick a different swatch. Both rules are deterministic, so they can be
+  tested.
 
 ### 2.3b Game icons (from M3)
 
@@ -175,7 +180,30 @@ drawn by us, in the style of the mockup. Fill with `currentColor` = `--game`.
 | `pill` | a horizontal two-colour capsule | Dr. Mario |
 | `cart` | a generic game cartridge (fallback for any other game) | new games |
 
-`worker/src/index.js` keeps a copy of the key list, used to validate `/game` in M5.
+**Genre icons (added in M4).** These are generic shapes we draw ourselves. None is a copy of
+a game sprite or a logo.
+
+| key | drawing | for |
+|---|---|---|
+| `ball` | a round ball with two curved seam lines and a white highlight | sports |
+| `car` | a side-view racing car: a low body, a cockpit bump, two dark wheels | racing |
+| `ship` | an upward arrowhead spaceship with a small flame below | shooters, space |
+| `sword` | a diagonal blade with a crossguard and grip | adventure, RPG, action |
+| `gem` | a faceted diamond with a light top facet | puzzle |
+| `flag` | a pennant on a pole | platformers |
+
+**Rules for the icons:**
+- The four title-specific icons are used only for those titles' series (enforced by the M4
+  test):
+  - `brick`: `Super Mario Bros.`, `Super Mario Bros. 2`
+  - `three`: `Super Mario Bros. 3`
+  - `lblock`: titles containing `Tetris`
+  - `pill`: titles containing `Dr. Mario`
+- From M4 the full key list is
+  `ICONS = ["brick","three","lblock","pill","cart","ball","car","ship","sword","gem","flag"]`.
+- Each key has a `<symbol id="i-<key>">`.
+- `worker/src/index.js` keeps an identical `ICONS` copy (plus `THEMES` keys) to validate
+  `/game`.
 
 ### 2.4 Reading data (page)
 
@@ -273,12 +301,15 @@ The success response:
 #### `POST /game`: admin
 
 ```json
-{ "platform_id": "nes", "title": "Super Mario Bros. 3", "theme": "red",
+{ "platform_id": "nes", "title": "Super Mario Bros. 3", "theme": "red", "icon": "three",
   "from_catalog": true, "notes": "" }
 ```
 
 - The platform must exist and be `active`.
 - `theme` must be one of the `THEMES` keys. The Worker keeps its own copy of the key list.
+- `icon` is optional. If present, it must be one of the `ICONS` keys (2.3b); if missing, it
+  defaults to `cart`.
+- `sort` is set to `max(sort) + 10`.
 - `score_type` is always `points`, set by the Worker.
 - `from_catalog` is informational only. Free text is allowed, so the Worker doesn't load the
   catalog.
@@ -330,66 +361,94 @@ so any two commits conflict whichever files they touch. Retrying with jitter is 
 
 ### 2.7 Title catalog (`data/catalog/<platform>.json`)
 
-**Format**, one file per platform, minified, about 15–40 KB each:
+This replaces the earlier plan of about 2,500 titles scraped from Wikipedia. The catalog is a
+**curated, hand-written list of the best-known titles** for the **active** platforms only.
+Free text covers everything else.
+
+**Files:** `data/catalog/gb.json` and `data/catalog/nes.json`. SMS and SNES catalogs are added
+in the same format when those platforms are switched on (O7). Each file is pretty-printed
+with one entry per line, so diffs are reviewable. Each must be ≤ 20 KB.
 
 ```json
-{ "platform": "nes", "source": ["https://en.wikipedia.org/wiki/List_of_Nintendo_Entertainment_System_games"],
-  "license": "Titles compiled from Wikipedia (CC BY-SA 4.0)", "retrieved": "2026-12-09",
-  "games": [ { "t": "Super Mario Bros. 3", "y": 1990 }, ... ] }
+{
+  "platform": "nes",
+  "note": "Curated list of well-known North American/European releases. Titles only; no art.",
+  "games": [
+    { "t": "Super Mario Bros. 3", "y": 1990, "theme": "red", "icon": "three", "aka": ["smb3"] },
+    { "t": "Excitebike", "y": 1985, "theme": "lava", "icon": "car" }
+  ]
+}
 ```
 
-- `t` is the English title as released in North America or Europe.
-- `y` is the year of the first North American or European release, or `null` if the source
-  doesn't give it clearly.
-- Entries are sorted by `t`, ignoring a leading "The".
+| field | required | rule |
+|---|---|---|
+| `t` | yes | The official English title as released in North America or Europe (the NA title when they differ), with correct punctuation (`Mike Tyson's Punch-Out!!`, `Dr. Mario`, `Pokémon Red Version`). 1–60 characters. It must pass the Worker's text rules (2.2): no control characters, no leading `= + - @`. Unique per file after normalisation (below). |
+| `y` | no | The first NA/EU release year: 1985–1999 for NES, 1989–2001 for GB. **Leave it out rather than guess.** It's shown in search results to tell remakes apart. |
+| `theme` | yes | One of the 8 `THEMES` keys, picked by the builder from the game's dominant colour or mood. Each file uses at least 5 different themes. |
+| `icon` | yes | One of the `ICONS` keys (2.3b). `cart` if no genre icon fits. The four title-specific icons follow their series rule. |
+| `aka` | no | Up to 3 lowercase search aliases (`smb3`, `zelda 2`, `pokemon red`). Each one is `[a-z0-9 ]`, 2–20 characters. |
 
-**Scope:** every licensed title released in North America and/or Europe, plus unlicensed
-Western NES releases. That comes to roughly 2,500 in total. Japan-only titles are excluded at
-launch (see open question O1).
+Entries are sorted by `t`, ignoring case and a leading "The ".
 
-**Sourcing:** `tools/catalog/build-catalog.mjs` is a dev-only Node script with no
-dependencies, run by hand and never loaded by the page.
-- It fetches the wikitext of these pages through the MediaWiki API
-  (`https://en.wikipedia.org/w/api.php?action=parse&prop=wikitext&format=json&page=...`):
-  - `List of Game Boy games`
-  - `List of Nintendo Entertainment System games`
-  - `List of unlicensed Nintendo Entertainment System games`
-  - `List of Master System games`
-  - `List of Super Nintendo Entertainment System games`
-- It parses the tables, keeps rows that have a North American or European release, strips
-  wiki markup, picks the English title, and writes the four JSON files.
-- It sends a generic `User-Agent: highsc0re-catalog-builder`.
-- The script is committed, so the catalog can be rebuilt. Titles are facts. The credit line
-  goes in each file's `license` field and in the README.
-- If the builder's environment has no network access, the owner runs
-  `node tools/catalog/build-catalog.mjs` once (section 6).
+**Size:** 100–150 entries per platform.
 
-**Validation** (`tests/catalog.test.mjs`, run with `node --test`):
-- Each file parses, `platform` matches the file name, and every `t` is 1–80 characters with no
-  `[[`, `]]`, `{{`, `}}`, `<`, `|`, `''` or trailing footnote marks such as `[a]`.
-- `y` is `null` or between 1983 and 2000.
-- There are no duplicates after normalising case and spaces.
-- The count per platform is within range:
+**Sourcing:**
+- The builder writes the lists **from its own knowledge**: titles only, no scraping, no
+  network calls, no box art, descriptions or other copied text. A game title is a fact.
+- **Include** a title only if the builder is confident it had an official NA or EU release
+  on that platform. Unlicensed and Japan-only titles are out.
+- The 4 seed games must be included, with their exact `games.csv` titles and the same
+  theme and icon.
 
-  | platform | range |
-  |---|---|
-  | `gb` | 450–800 |
-  | `nes` | 650–950 |
-  | `sms` | 250–400 |
-  | `snes` | 650–950 |
-  | total | 2,100–3,000 |
+**How accuracy is checked**, since a test can verify format but not facts:
+1. `tests/catalog.test.mjs` checks every format rule, the spot-check titles and the
+   seed-game matches (M4 acceptance).
+2. The **reviewer** draws 20 random entries per platform with a fixed seed, which the test
+   prints. It checks each title's spelling and platform, and the year if given, then reports
+   any doubtful entries. Doubtful entries are removed; they aren't "fixed" by guessing.
+3. The owner can always add a missing or misspelled game as free text, so a gap in the
+   catalog never blocks anyone.
 
-- These spot-check titles must be present:
+**Search** (`catalogSearch(entries, query, existingTitles)` in `index.html`, a pure
+top-level function that tests can call through `page.evaluate`):
+- **Normalisation**, used on titles, aliases and queries:
+  1. NFD, then strip combining marks (`Pokémon` becomes `pokemon`).
+  2. Lowercase.
+  3. `&` becomes `and`.
+  4. Anything that isn't `[a-z0-9]` becomes a space. Collapse spaces and trim.
+  5. Drop a leading `the `.
+- A title **matches** when every query token is a prefix of some token in the normalised
+  title or one of its aliases. Token order doesn't matter.
+- **Rank**, best first:
+  1. exact title or alias match;
+  2. title starts with the query;
+  3. matched tokens appear in the same order as the query;
+  4. shorter title;
+  5. alphabetical.
+- At most 30 results. An empty query shows the first 30 alphabetically.
+- Entries whose normalised title equals an **existing game on that platform** come back with
+  `exists: true`. The UI shows them disabled with an `ON THE LIST` tag.
+
+**Loading:**
+- The catalog is fetched from the relative URL `data/catalog/<platform>.json` (works under
+  `/highsc0re/`), **never** through `api.github.com`, so it doesn't use up the rate limit.
+- It's fetched only when the add-game modal opens for that platform, and kept in memory for
+  the session.
+- If the fetch fails, the modal shows `CATALOG OFFLINE - TYPE THE NAME` and free text still
+  works.
+- The service worker (M6) may cache the catalog (network-first). It must never cache `.csv`
+  files, as CLAUDE.md requires.
+
+**Spot-check titles** that must be present (used by the M4 test):
 
   | platform | titles |
   |---|---|
-  | `gb` | `Tetris`, `Dr. Mario`, `Super Mario Land`, `Kirby's Dream Land`, `Pokémon Red` / `Pokémon Red Version`, `The Legend of Zelda: Link's Awakening` |
-  | `nes` | `Super Mario Bros.`, `Super Mario Bros. 3`, `Duck Hunt`, `Mike Tyson's Punch-Out!!`, `Mega Man 2`, `Tetris` |
-  | `sms` | `Alex Kidd in Miracle World`, `Sonic the Hedgehog`, `Wonder Boy III: The Dragon's Trap`, `Phantasy Star` |
-  | `snes` | `Super Mario World`, `Super Mario Kart`, `F-Zero`, `Super Metroid`, `Donkey Kong Country` |
+  | `gb` | `Tetris`, `Dr. Mario`, `Super Mario Land`, `Kirby's Dream Land`, `Pokémon Red Version`, `The Legend of Zelda: Link's Awakening` |
+  | `nes` | `Super Mario Bros.`, `Super Mario Bros. 2`, `Super Mario Bros. 3`, `Duck Hunt`, `Mike Tyson's Punch-Out!!`, `Mega Man 2`, `Tetris`, `Dr. Mario` |
+  | `sms` and `snes` | (later, see O7) |
 
-  The test accepts either listed variant where the page's wording differs.
-- The four seed games must match a catalog title exactly.
+When SMS or SNES is switched on, its catalog gets its own spot-check row in the same
+milestone.
 
 ## 3. Milestones
 
@@ -446,7 +505,8 @@ PWA.
 
 **Files:** `worker/src/index.js`, `worker/wrangler.toml` (`name = "highsc0re"`,
 `main = "src/index.js"`, no secrets), `worker/test/worker.test.mjs`, `index.html`. In M2 the
-Worker serves `/score` only. The admin routes come in M5.
+Worker serves `/score` only. `/admin/check` and `/game` come in M4, and the score
+edit/delete routes in M5.
 
 > **Superseded by M3.** The PLAY screen and the `#/play` route below shipped in M2 and are
 > **replaced** by M3's front-page scoreboard and add-score sheet. Their specs
@@ -545,11 +605,11 @@ dr-mario-gb,gb,Dr. Mario,points,pink,pill,40,,2026-12-09T00:00:00Z
   but aren't listed here; give them `cart` and the next free sort value.
 - Set `COLUMNS.games` to the same list in **both** `index.html` and `worker/src/csv.js`.
 - **Safe in any deploy order:**
-  - Until M5, the Worker never writes `games.csv`; `/score` only reads it.
+  - Until M4, the Worker never writes `games.csv`; `/score` only reads it.
   - Both parsers are header-driven, so an old page reading the new CSV, or the new page or
     Worker reading the old CSV, still works.
   - The live CSV is already in the wanted order, so even the fallback ordering is right.
-- **Redeploy the Worker after M3 anyway** (section 6, step 2). M5's `/game` *rewrites*
+- **Redeploy the Worker after M3 anyway** (section 6, step 2). M4's `/game` *rewrites*
   `games.csv`, and with the old `COLUMNS` it would drop `icon` and `sort`.
 - Worker commits land on `main` all the time, so run `git pull --rebase` before pushing. The
   files don't overlap, so there are no conflicts.
@@ -570,7 +630,7 @@ dr-mario-gb,gb,Dr. Mario,points,pink,pill,40,,2026-12-09T00:00:00Z
      the next one. With 1 game, the arrows are disabled.
    - The strip **slides** horizontally with the board change, using a ~200 ms
      `transform: translateX` transition.
-   - Admin mode (M5) adds a small `+` tab after the last game.
+   - Admin mode (M4) adds a small `+` tab after the last game.
 3. **Dots:** one `●` per game, with the current one in `--game` glow and the others
    `--label`.
 4. **Bezel:** a neon frame in the game's colour, as in the mockup's `.bezel`.
@@ -779,65 +839,159 @@ fixtures mocked, and the most recent fixture score on `tetris-gb`.
 20. **Regression:** the M1 read-path checks (7–10, 12) and the M2 Worker suite still pass. The
     old PLAY specs are deleted, not skipped.
 
-**Out of scope:** add-game (M5), PWA icons (M6), sound, drag-to-follow swiping (the swipe is a
+**Out of scope:** add-game (M4), PWA icons (M6), sound, drag-to-follow swiping (the swipe is a
 gesture that triggers the slide, not a 1:1 drag).
 
-### M4: title catalog (data only)
+### M4: add a game (catalog, genre icons, admin gate, `/game`)
 
-**Files:** `tools/catalog/build-catalog.mjs`, `data/catalog/{gb,nes,sms,snes}.json`,
-`tests/catalog.test.mjs`, and a `README.md` credit line.
+M4 used to be "catalog data only". That had nothing user-visible and couldn't be judged by
+the owner on its own. It now takes the add-game half of the old M5, so it ships one complete
+feature: **the owner adds a real game from a phone**. The old M5 shrinks to edit, delete and
+export (O8).
 
-**Acceptance:** every validation in 2.7 passes under `node --test tests/catalog.test.mjs`.
-Running the script twice in a row with the same source revisions produces identical files.
+**Files:**
+- `data/catalog/gb.json`, `data/catalog/nes.json`
+- `index.html`: 6 new `<symbol>`s, the `ICONS` list, `catalogSearch`, the admin password
+  prompt, the add-game modal, the ALL-page footer and the `+` tab
+- `worker/src/index.js`: `/admin/check` and `/game`, plus `ICONS` and `THEMES` key lists
+- `worker/test/worker.test.mjs`
+- `tests/catalog.test.mjs` (node), `tests/addgame.spec.js` (Playwright)
 
-**Out of scope:** any UI, cover art, external APIs.
+**Admin gate** (2.5, "Admin UX"):
+- The first time in a session that someone taps `+ GAME` or `ADMIN`, a password prompt
+  opens. It's checked with `POST /admin/check` and stored in `hs_admin`, then the original
+  action continues.
+- An `ADMIN` badge shows while `hs_admin` is set.
+- Any admin route returning 403 clears `hs_admin` and prompts again.
 
-### M5: admin (add game, edit, delete) and export
-
-**Files:** `index.html`, `worker/src/index.js`, `worker/test/worker.test.mjs`.
-
-**Where admin lives after M3:**
-- The `#/boards` (ALL) page gets a footer with `ADMIN`, `+ GAME`, `EXPORT JSON` and
-  `EXPORT CSV`. These are visible to everyone; `+ GAME` and `ADMIN` ask for the password.
-- In admin mode, the front page's tab strip gets a small `+` tab after the last game, which
+**Where it lives:**
+- The ALL page (`#/boards`) gets a footer with `+ GAME` and `ADMIN`, visible to everyone and
+  password-gated.
+- In admin mode, the front-page tab strip shows a small `+` tab after the last game, which
   opens the same modal.
 
-`/game` sets `sort = max(sort) + 10` and `icon` to the optional body field `icon`, validated
-against the `ICONS` keys (default `cart`). There's no icon picker in the UI for now:
-new games get `cart`.
+**The add-game modal**, a sheet with the same look as the add-score sheet:
+1. **PLATFORM:** chips for the active platforms. The current board's platform is
+   pre-selected.
+2. **SEARCH:** typing filters with `catalogSearch`. Each result shows its icon, title and year.
+   Games already on the list are disabled and tagged `ON THE LIST`. If nothing matches
+   exactly, a last row offers `USE "<TYPED TEXT>"` (free text).
+3. Tapping a result shows a **preview**: the icon and title in the selected theme, a row of
+   8 theme swatches (the suggestion pre-selected, per 2.3), and `ADD` / `CANCEL`.
+4. `ADD` sends one `POST /game` with `{platform_id, title, theme, icon, from_catalog, notes:""}`.
+   - For a catalog pick, `icon` and `theme` come from the entry.
+   - For free text, `icon` is `cart` and `theme` follows the platform rule.
+   - On a 200, the game is merged locally through `hs_pending` (games), the sheet closes,
+     and the front page switches to the new game (last tab, sort `max+10`).
+5. **Errors:** a 409 `game_exists` shows `ALREADY ON THE LIST`. A 503 shows
+   `BUSY - TAP TO RETRY`. Offline uses the existing offline message.
 
-**The add-game modal**, opened from `+ GAME` after the password check:
-1. Choose a platform (active platforms only).
-2. A search box filters that platform's catalog as you type. Matching ignores case,
-   punctuation and a leading "The", and the first 30 results are shown with their year.
-3. Tap a result.
-4. The suggested theme is pre-selected in a row of 8 glowing swatches with labels, and the
-   title is shown live in that theme.
-5. ADD.
+**Acceptance (node: `node --test tests/catalog.test.mjs`):**
+1. `gb.json` and `nes.json` parse as JSON, and `platform` equals the file name.
+2. Each file has 100–150 entries and is ≤ 20 KB. Only GB and NES catalog files exist.
+3. Every entry has a `t` of 1–60 characters. None starts with `= + - @`, and none has
+   control characters or markup (`<`, `[[`, `{{`, `|`).
+4. Titles are **unique per file** after the 2.7 normalisation. Aliases are unique too, and no
+   alias equals another entry's title.
+5. Every `theme` is a `THEMES` key and every `icon` is an `ICONS` key.
+   - The key lists are read from `index.html` with a regex, so the catalog can't drift from
+     the page.
+   - Each file uses at least 5 distinct themes.
+   - The specific icons follow the series rule in 2.3b (`lblock` only on titles containing
+     "Tetris", and so on).
+6. Each `y`, if present, is an integer in the platform's range. Each `aka` is 1–3 strings
+   matching `^[a-z0-9 ]{2,20}$`.
+7. Entries are sorted by `t` (case-insensitive, ignoring a leading "The ").
+8. The 2.7 spot-check titles are present.
+9. **No duplicates of existing games:** every row in `data/games.csv` whose platform has a
+   catalog matches **exactly one** catalog entry, with the same title, theme and icon (the 4
+   seed games).
+10. The test prints 20 entries per file chosen with a fixed seed, for the reviewer's fact
+    check.
 
-If nothing matches, a `USE "<typed text>"` row allows a free-text title.
+**Acceptance (Playwright and `page.evaluate`):**
+
+11. **Search**, with the real NES and GB catalogs:
+    - `super mario 3` gives `Super Mario Bros. 3` first.
+    - `smb3` gives `Super Mario Bros. 3` first (alias).
+    - `dr mario`, `DR. MARIO` and `Dr Mario` all give `Dr. Mario` first.
+    - `pokemon` and `pokémon` give the same results on GB, including `Pokémon Red Version`.
+    - `the legend of zelda` and `legend zelda` match the same entries.
+    - `zzzz` gives no results.
+    - An empty query gives 30 results, alphabetical.
+    - No query ever gives more than 30 results.
+12. With the seed `games.csv`, searching `tetris` on GB shows `Tetris` as disabled with
+    `ON THE LIST`, and tapping it sends no request.
+13. **Gate:**
+    - `+ GAME` with no session asks for the password.
+    - A mocked 403 shows `WRONG PASSWORD`.
+    - A mocked 200 opens the modal, and a second `+ GAME` in the same session doesn't ask
+      again.
+    - A new browser context asks again.
+    - The `+` tab is absent from the strip without admin, and present with it.
+14. **Add from the catalog:**
+    - On NES, search `excite`, tap `Excitebike`, then `ADD`.
+    - This sends exactly one POST to `/game` with `from_catalog: true` and the catalog entry's
+      `theme` and `icon`.
+    - Tapping another swatch first changes `theme` in the body and the preview's `--game`.
+    - After a mocked 200, Excitebike is the last tab with its icon, the board shows it, and
+      it survives a refetch of the old `games.csv`.
+15. **Free text:**
+    - Typing `Homebrew Thing` shows `USE "HOMEBREW THING"`.
+    - The request sends the title as typed, with `icon: "cart"`, `from_catalog: false`, and
+      the platform-rule theme. On NES that's `gold`, because `red` is taken by SMB3.
+16. **Catalog loading:**
+    - The catalog is requested only after the modal opens, only for the chosen platform,
+      from a relative `data/catalog/…` URL, and never from `api.github.com`.
+    - Switching platforms fetches the other file once.
+    - A mocked 404 shows `CATALOG OFFLINE - TYPE THE NAME`, and free text still works.
+17. **Errors:** a 409 `game_exists` shows `ALREADY ON THE LIST`. A 503 keeps the modal state
+    and the retry sends the identical body.
+18. **Icons:**
+    - All 11 `ICONS` keys have a `<symbol id="i-<key>">` with `viewBox="0 0 16 16"`, and
+      each renders a non-empty bounding box.
+    - Unknown keys still render `cart`.
+    - With `?data=tests/fixtures`, a fixture game with `icon: "ship"` renders `#i-ship` in the
+      strip.
+19. **Layout:** no horizontal scroll at 390px with the modal open. Results, chips and swatches
+    are at least 44px tall, and every bordered box uses `--r`. Reduced motion means no
+    animations in the modal.
+
+**Acceptance (Worker, `node --test`):**
+
+20. `/admin/check` returns 200 with the right `X-Highscore-Admin` header, and 403 with a
+    wrong or missing one. A missing `ADMIN_PASSWORD` secret gives 500 `not_configured`.
+21. `/game`:
+    - It's 403 without the admin header.
+    - It validates the platform (it must exist and be active, otherwise 404), the title
+      (the 2.2 rules), `theme` and `icon` (unknown keys give `invalid_field`), and
+      `game_exists` (case- and space-insensitive, 409).
+    - It generates the id with the `-2` rule. The commit message is `Game: <id>`.
+22. The rewritten `games.csv` keeps every existing row byte-for-byte, including `icon` and
+    `sort`, and appends the new row with `score_type: points`, `sort = max + 10`, and
+    `icon` defaulting to `cart`.
+23. The PATCH-422 retry tests from M2 are repeated for `/game` (3 attempts succeed, and 5
+    attempts give 503 within 45 fetches).
+24. **Regression:** the M1, M2 and M3 suites still pass.
+
+**Out of scope:**
+- Edit, delete and export (M5).
+- SMS and SNES catalogs (O7).
+- An icon picker (O9).
+- Changing a game's theme or icon after it's added.
+- Any external API or cover art.
+
+### M5: edit, delete and export
+
+This uses M4's admin gate (`hs_admin`, `/admin/check`, the prompt). Add-game moved to M4.
+
+**Files:** `index.html`, `worker/src/index.js`, `worker/test/worker.test.mjs`. The ALL-page
+footer gains `EXPORT JSON` and `EXPORT CSV`.
 
 **Acceptance:**
-1. Tapping `+ GAME`, EDIT, DELETE or the footer ADMIN link with no `hs_admin` set opens the
-   password prompt. A mocked 403 from `/admin/check` shows `WRONG PASSWORD`. A 200 stores the
-   password and continues the original action, and the prompt doesn't appear again during
-   that session (checked with a second action in the same test). A new browser context gets
-   the prompt again.
-2. Add game:
-   - Typing `mario 3` on NES lists `Super Mario Bros. 3` first.
-   - Picking it and accepting the suggested theme sends one POST to `/game` with
-     `from_catalog: true`.
-   - The new game then appears as the **last tab** in the strip, with the `cart` icon, and
-     in the ALL list. The front page switches to it.
-   - The catalog JSON is fetched only after the modal opens, and only for the chosen
-     platform.
-3. Free text: typing `Homebrew Thing` shows `USE "HOMEBREW THING"`, which sends the title
-   exactly as typed, with `from_catalog: false`.
-4. Theme suggestion: a new NES game is offered `gold`, because SMB uses `sky` and SMB3 uses
-   `red` (`red` is the NES default and is taken, `gold` is next). Tapping another swatch
-   changes the preview and the request body.
-5. A mocked 409 `game_exists` shows `ALREADY ON THE LIST`.
-6. EDIT and DELETE:
+1. EDIT or DELETE with no `hs_admin` set uses M4's prompt. After one success there's no
+   further prompt that session.
+2. EDIT and DELETE:
    - In admin mode, every row in the player page's run list and in a `RECENT` list (the
      latest 50, on `#/boards`) has EDIT and DELETE buttons. Outside admin mode they aren't in
      the DOM.
@@ -845,24 +999,22 @@ If nothing matches, a `USE "<typed text>"` row allows a free-text title.
    - DELETE asks for confirmation.
    - Both update the view without a reload.
    - A 403 clears `hs_admin` and asks again.
-7. Worker:
-   - The admin routes return 403 without the right header.
-   - `/game` validates the platform (it must exist and be active), the title, the theme key,
-     the icon key and `game_exists`, and generates the id with the `-2` rule.
-   - The rewritten `games.csv` keeps `icon` and `sort` on every existing row, and the new
-     row gets `max(sort) + 10`.
+3. Worker:
+   - `/score/update` and `/score/delete` return 403 without the right header.
    - Deleting an id that's already gone returns `{ ok: true, deleted: false }`.
    - Update re-validates the value.
-   - The PATCH-422 retry tests from M2 are repeated for `/game`, update and delete.
-8. Export, which works for everyone (the data is public):
+   - The PATCH-422 retry tests from M2 are repeated for update and delete.
+4. Export, which works for everyone (the data is public):
    - `EXPORT JSON` downloads `highsc0re-YYYY-MM-DD.json` containing
      `{platforms, games, players, scores}`.
    - `EXPORT CSV` downloads `highsc0re-scores-YYYY-MM-DD.csv` with the columns
      `played_at,platform,game,initials,score,note`.
    - No exported field starts with `= + - @`.
 
+5. **Regression:** all earlier suites pass.
+
 **Out of scope:** editing or deleting games and players (edit the CSV on GitHub), changing a
-game's theme after it's created (Later), bulk operations.
+game's theme or icon after it's created (Later), bulk operations.
 
 ### M6: PWA and deploy
 
@@ -883,10 +1035,13 @@ game's theme after it's created (Later), bulk operations.
 **Acceptance:**
 1. `manifest.json` has `start_url: "./"`, `scope: "./"`, `display: "standalone"` and
    `background_color: "#02030a"`, plus icons at 192, 512 and SVG.
-2. The SW registers. An offline reload shows the shell with data from `hs_cache` and an
-   `OFFLINE` badge. Tapping SAVE while offline shows `OFFLINE - CAN'T SAVE` and sends nothing.
-3. After `data/scores.csv` and `api.github.com` are fetched, `caches` contains no `.csv` and
-   no `api.github.com` entry.
+2. The SW registers. An offline reload shows the front page from `hs_cache`, plus an
+   `OFFLINE` badge. Tapping SAVE in the sheet while offline shows the existing
+   `NO CONNECTION - TAP TO RETRY` message (from M2) and sends nothing.
+3. After `data/scores.csv`, `data/games.csv` and `api.github.com` are fetched, `caches`
+   contains no `.csv` and no `api.github.com` or `WORKER_URL` entry.
+   `data/catalog/nes.json` may be cached; offline, a cached catalog still loads in the
+   add-game modal.
 4. Bumping `VERSION` deletes the old caches.
 5. Chrome reports the page as installable (a Lighthouse PWA check, or a manual check on
    Android).
@@ -956,19 +1111,32 @@ one row per player.
   phone; 8px and 10px is the fallback.
 - **O5. Row height:** board rows are 44px (for the touch target, since rows open the player
   page) instead of the mockup's ~38px, so you see about 1 fewer row. *Default: 44px.*
-- **O1. Japan-only titles in the catalog?** *Default: no, only North American and European
-  releases* (about 2,500 titles, which matches the owner's estimate). Including Japan-only
-  titles would roughly double the GB and SNES lists and add romanised titles nobody in the
-  house will search for.
-- **O2. Who runs the catalog script** if the builder's environment can't reach Wikipedia?
-  *Default: the owner runs one command* (section 6, step 5).
+- **O6. Genre icons:** *Default: yes, add 6* (`ball`, `car`, `ship`, `sword`, `gem`,
+  `flag`; 2.3b), so new games aren't all cartridges. They're generic shapes we draw
+  ourselves, about 10 lines of SVG each. Without them, almost every catalog entry would be a
+  `cart`.
+- **O7. SMS and SNES catalogs:** *Default: later*, written when each console is switched on
+  (a small data-only change, plus a spot-check row in the test). Inactive platforms can't be
+  picked in the modal, so the files would be untested dead weight now.
+- **O8. Re-cut of M4 and M5:** *Default: M4 = add a game* (catalog, icons, admin gate, modal,
+  `/game`) and *M5 = edit, delete and export*. On its own, catalog data has nothing for the
+  owner to see or approve. Moving add-game into M4 keeps M5 small. Folding the catalog into
+  the old M5 instead would make one oversized milestone.
+- **O9. Icon picker in the add-game modal:** *Default: no.* The catalog suggests the icon, and
+  free text gets `cart`. A picker would be one more row of 11 buttons, so it's easy to add
+  later if the owner wants it.
+- **O10. Catalog size:** *Default: 100–150 best-known titles per platform*, hand-curated.
+  Anything missing is added as free text.
+- *Resolved by the new catalog approach:* O1 (Japan-only titles: no, the catalog is
+  NA/EU only) and O2 (catalog script: dropped, with no scraping).
 
 **Later (explicitly not planned now):**
 - The `time`, `progress` and `versus` score types.
 - An online game database such as IGDB, for metadata and cover art.
 - Changing a game's theme after it's created.
 - Editing or deleting games and players in the UI.
-- Japan-only catalog titles.
+- Japan-only catalog titles, and SMS/SNES catalogs (when those consoles are switched on).
+- An icon picker.
 
 ## 6. Manual setup steps (owner only)
 
@@ -1000,13 +1168,12 @@ The repo `wonderdk/highsc0re` already exists and is public.
    `https://wonderdk.github.io/highsc0re/`.
 4. **Smoke test:** save a score with new initials on your phone and check that a
    `Score: ...` commit appears in the repo. Then check that the score shows up on a second
-   phone. Add a game through `+ GAME` with the admin password.
+   phone. After M4, add a game through `ALL → + GAME` with the admin password.
 4b. **After M3 is pushed:** run `cd worker; npx wrangler deploy` once more, so the live Worker
-   knows the new `games.csv` columns before M5's `/game` ever rewrites that file. `/score`
+   knows the new `games.csv` columns before M4's `/game` ever rewrites that file. `/score`
    keeps working either way.
-5. **Catalog, only if asked (O2):** from the repo root, run
-   `node tools/catalog/build-catalog.mjs`, then `node --test tests/catalog.test.mjs`. Tell the
-   builder the result.
+5. **After M4 is pushed:** run `cd worker; npx wrangler deploy` (the new `/game` and
+   `/admin/check` routes), and make sure the `ADMIN_PASSWORD` secret is set (step 2).
 6. **Install on your phone:** on Android, Chrome → menu → Install app. On iPhone, Safari →
    Share → Add to Home Screen.
 7. **If the token expires,** saves fail with `github_error` (401). Create a new token (step 1)
