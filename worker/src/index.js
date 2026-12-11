@@ -12,7 +12,8 @@
  *   HIGHSCORE_KEY  must match WRITE_KEY in ../index.html
  *   ADMIN_PASSWORD used by the admin routes (X-Highscore-Admin header)
  *
- * Routes: POST /score, POST /admin/check, POST /game.
+ * Routes: POST /score, /admin/check, /game, and (M5) /score/update, /score/delete,
+ * /game/update, /game/delete, /player/delete.
  */
 
 import { COLUMNS, parseCSV, buildCsv } from "./csv.js";
@@ -29,7 +30,7 @@ const MIN_PLAYED_AT = "1985-01-01";
 // Keep identical to THEMES and ICONS in ../../index.html (a test compares them).
 const THEMES = ["dmg", "red", "gold", "sky", "pink", "violet", "lava", "mint"];
 const ICONS = ["brick", "three", "lblock", "pill", "cart", "ball", "car", "ship", "sword", "gem", "flag"];
-const ADMIN_ROUTES = ["/admin/check", "/game"];
+const ADMIN_ROUTES = ["/admin/check", "/game", "/score/update", "/score/delete", "/game/update", "/game/delete", "/player/delete"];
 
 
 export default {
@@ -47,6 +48,11 @@ export default {
       const body = await readBody(request);
       if (path === "/admin/check") return json({ ok: true, token: await mintToken(env.ADMIN_PASSWORD.trim()) });
       if (path === "/game") return json(await addGame(env, validateGame(body)));
+      if (path === "/score/update") return json(await updateScore(env, validateScoreUpdate(body)));
+      if (path === "/score/delete") return json(await deleteScore(env, validateId(body.id, SCORE_ID)));
+      if (path === "/game/update") return json(await updateGame(env, validateGameUpdate(body)));
+      if (path === "/game/delete") return json(await deleteGame(env, validateId(body.id, GAME_ID)));
+      if (path === "/player/delete") return json(await deletePlayer(env, validateId(body.id, PLAYER_ID)));
       return json(await addScore(env, validateScore(body)));
     } catch (e) {
       if (e instanceof ApiError) return fail(e.status, e.code, e.message, e.field);
@@ -267,6 +273,118 @@ function planScore(tables, input) {
     display: String(input.value), played_at: input.played_at, note: input.note, device: input.device, created_at: now,
   };
   return { duplicate: false, playerCreated, player: playerRow, score, tables: { ...tables, players, scores: tables.scores.concat(score) } };
+}
+
+/* ---------- edit and delete (PLAN 2.5, M5) ---------- */
+// All naturally idempotent: resending the same body never does anything twice.
+const SCORE_ID = /^s_[a-z0-9]{10}$/, GAME_ID = /^[a-z0-9-]{1,60}$/, PLAYER_ID = /^[a-z0-9]{3}$/;
+function validateId(id, re, field = "id") {
+  if (typeof id !== "string" || !re.test(id)) throw invalid(field);
+  return id;
+}
+
+function validateScoreUpdate(body) {
+  const id = validateId(body.id, SCORE_ID);
+  const player_id = validateId(body.player_id, PLAYER_ID, "player_id");
+  if (!Number.isInteger(body.value) || body.value < 0 || body.value > MAX_VALUE) throw invalid("value");
+  if (typeof body.note !== "string") throw invalid("note");
+  return { id, player_id, value: body.value, played_at: cleanDate(body.played_at), note: cleanText(body.note, "note", 140) };
+}
+
+function updateScore(env, input) {
+  return writeWithRetry(env, ["games", "players", "scores"], tables => {
+    const old = tables.scores.find(r => r.id === input.id);
+    if (!old) throw new ApiError(404, "not_found", "Unknown score", "id");
+    if (!tables.players.some(p => p.id === input.player_id)) throw new ApiError(404, "not_found", "Unknown player", "player_id");
+    const game = tables.games.find(g => g.id === old.game_id);
+    if (game && game.score_type !== "points") throw new ApiError(400, "unsupported_score_type", "Only points games are supported", "game_id");
+    const score = { ...old, player_id: input.player_id, value: String(input.value), display: String(input.value), played_at: input.played_at, note: input.note };
+    if (COLUMNS.scores.every(c => score[c] === old[c])) return { done: { ok: true, unchanged: true, score: old, commit: null } };
+    const scores = tables.scores.map(r => r.id === input.id ? score : r);
+    return {
+      files: { scores }, message: `Edit: ${score.id} ${score.player_id} ${score.game_id} ${score.value}`,
+      respond: sha => ({ ok: true, unchanged: false, score, commit: sha }),
+    };
+  });
+}
+
+function deleteScore(env, id) {
+  return writeWithRetry(env, ["scores"], tables => {
+    const old = tables.scores.find(r => r.id === id);
+    if (!old) return { done: { ok: true, deleted: false, commit: null } };
+    return {
+      files: { scores: tables.scores.filter(r => r.id !== id) },
+      message: `Delete: ${old.id} ${old.player_id} ${old.game_id} ${old.value}`,
+      respond: sha => ({ ok: true, deleted: true, score: old, commit: sha }),
+    };
+  });
+}
+
+function validateGameUpdate(body) {
+  const id = validateId(body.id, GAME_ID);
+  const title = cleanText(body.title, "title", 80);
+  if (!title || !slug(title)) throw invalid("title");
+  if (!THEMES.includes(body.theme)) throw invalid("theme");
+  if (!ICONS.includes(body.icon)) throw invalid("icon");
+  if (body.position != null && !Number.isInteger(body.position)) throw invalid("position");
+  return { id, title, theme: body.theme, icon: body.icon, position: body.position == null ? null : body.position };
+}
+
+// Numeric sort first, rows without one last, CSV order as the tie-break (PLAN 2.2).
+function inStripOrder(games) {
+  const num = g => /^-?\d+$/.test(g.sort) ? Number(g.sort) : Infinity;
+  return games.map((g, i) => ({ g, i })).sort((a, b) => (num(a.g) === num(b.g) ? 0 : num(a.g) < num(b.g) ? -1 : 1) || a.i - b.i).map(x => x.g);
+}
+
+// Move `game` to 1-based `position` among the games on active platforms, then renumber every sort 10, 20, ...
+function moveGame(games, platforms, game, position) {
+  const isActive = g => (platforms.find(p => p.id === g.platform_id) || {}).active === "1";
+  const ordered = inStripOrder(games);
+  const activeCount = ordered.filter(isActive).length;
+  if (!isActive(game) || position < 1 || position > activeCount) throw invalid("position");
+  if (ordered.filter(isActive).indexOf(game) + 1 === position) return null;
+  const rest = ordered.filter(g => g !== game);
+  const restActive = rest.filter(isActive);
+  const at = position === activeCount ? rest.indexOf(restActive[restActive.length - 1]) + 1 : rest.indexOf(restActive[position - 1]);
+  rest.splice(at, 0, game);
+  return rest.map((g, i) => ({ ...g, sort: String((i + 1) * 10) }));
+}
+
+function updateGame(env, input) {
+  return writeWithRetry(env, ["platforms", "games"], tables => {
+    const old = tables.games.find(g => g.id === input.id);
+    if (!old) throw new ApiError(404, "not_found", "Unknown game", "id");
+    if (tables.games.some(g => g.id !== old.id && g.platform_id === old.platform_id && sameTitle(g.title, input.title))) {
+      throw new ApiError(409, "game_exists", "Already on the list", "title");
+    }
+    const edited = { ...old, title: input.title, theme: input.theme, icon: input.icon };
+    const base = tables.games.map(g => g === old ? edited : g);
+    const moved = input.position == null ? null : moveGame(base, tables.platforms, edited, input.position);
+    const games = moved || base;
+    if (!moved && COLUMNS.games.every(c => edited[c] === old[c])) return { done: { ok: true, unchanged: true, game: old, games, commit: null } };
+    return {
+      files: { games }, message: `Edit game: ${old.id}`,
+      respond: sha => ({ ok: true, unchanged: false, game: games.find(g => g.id === old.id), games, commit: sha }),
+    };
+  });
+}
+
+function deleteGame(env, id) {
+  return writeWithRetry(env, ["games", "scores"], tables => {
+    if (!tables.games.some(g => g.id === id)) return { done: { ok: true, deleted: false, commit: null } };
+    const runs = tables.scores.filter(r => r.game_id === id).length;
+    if (runs) throw new ApiError(409, "game_has_scores", `Game still has ${runs} runs`, "id");
+    return { files: { games: tables.games.filter(g => g.id !== id) }, message: `Delete game: ${id}`, respond: sha => ({ ok: true, deleted: true, commit: sha }) };
+  });
+}
+
+function deletePlayer(env, id) {
+  return writeWithRetry(env, ["players", "scores"], tables => {
+    if (!tables.players.some(p => p.id === id)) return { done: { ok: true, deleted: false, commit: null } };
+    const runs = tables.scores.filter(r => r.player_id === id).length;
+    if (runs) throw new ApiError(409, "player_has_scores", `Player still has ${runs} runs`, "id");
+    return { files: { players: tables.players.filter(p => p.id !== id) }, message: `Delete player: ${id}`, respond: sha => ({ ok: true, deleted: true, commit: sha }) };
+  });
 }
 
 /* ---------- response stats ---------- */

@@ -47,7 +47,7 @@ function scan(src) {
     else if (c === "/" && n === "*") { i = src.indexOf("*/", i + 2) + 2; }
     else if (c === '"' || c === "'") strings.push(readString(c));
     else if (c === "`") { i++; templates.push(readTemplate()); }
-    else if (c === "/" && /[(,=:[!&|?{};]\s*$/.test(src.slice(Math.max(0, i - 8), i))) { // regex literal
+    else if (c === "/" && /(=>|[(,=:[!&|?{};]|\breturn)\s*$/.test(src.slice(Math.max(0, i - 8), i))) { // regex literal
       i++;
       while (i < src.length && src[i] !== "/") { if (src[i] === "\\") i++; else if (src[i] === "[") { while (src[i] !== "]") { if (src[i] === "\\") i++; i++; } } i++; }
       i++;

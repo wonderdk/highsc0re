@@ -213,6 +213,24 @@
   .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 14px}
   .sw{min-height:44px;background:var(--game);border:2px solid var(--game);border-radius:var(--r);box-shadow:0 0 8px var(--game-glow)}
   .sw.on{box-shadow:0 0 0 3px #02030a,0 0 0 5px #fff,0 0 14px var(--game-glow)}
+
+  /* M5: EDIT buttons beside rows (siblings of the link, never inside it), delete styles, icon picker, order row */
+  .grow,.runrow{display:flex;align-items:stretch;gap:8px}
+  .grow .game,.runrow .run{flex:1;min-width:0}
+  .grow .edit{margin:10px 0}
+  .runrow .edit{align-self:center}
+  .edit{flex:none;min-width:44px;min-height:44px;padding:0 4px;font-size:10px;text-align:center;color:var(--label);border:2px solid var(--dim);border-radius:var(--r)}
+  .btn.del{border-color:var(--red);color:var(--red);box-shadow:0 0 10px var(--red-glow),inset 0 0 10px var(--red-glow);text-shadow:0 0 6px var(--red),0 0 14px var(--red-glow)}
+  .btn.ghost.del{box-shadow:none;text-shadow:none}
+  .exportrow{display:flex;gap:10px;margin:10px 0 0}
+  .exportrow .btn{margin-top:0;flex:1}
+  .icons{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 14px}
+  .icb{display:flex;align-items:center;justify-content:center;min-height:44px;color:var(--game);border:2px solid var(--dim);border-radius:var(--r)}
+  .icb svg{width:24px;height:24px;shape-rendering:crispEdges}
+  .icb.on{border-color:var(--game);box-shadow:0 0 8px var(--game-glow),inset 0 0 8px var(--game-glow)}
+  .ord{display:flex;align-items:center;justify-content:center;gap:14px;margin:10px 0 14px}
+  .confirm-line{margin:12px 0 18px;overflow-wrap:anywhere}
+  .note-line{margin:8px 0 0;text-align:center}
 </style>
 </head>
 <body>
@@ -451,6 +469,39 @@ const STRINGS = {
   theme_violet: "ULTRA VIOLET",
   theme_lava: "LAVA ORANGE",
   theme_mint: "ICE MINT",
+  edit: "EDIT",
+  edit_score_title: "EDIT SCORE · ",
+  edit_game_title: "EDIT GAME",
+  delete: "DELETE",
+  delete_player: "DELETE PLAYER",
+  confirm_run: "DELETE THIS RUN?",
+  confirm_game: "DELETE THIS GAME?",
+  confirm_player: "DELETE {0}?",
+  confirm_line: "{0} · {1} · {2}",
+  yes_delete: "YES, DELETE",
+  no: "NO",
+  title: "TITLE",
+  icon: "ICON",
+  order: "ORDER",
+  position: "{0} / {1}",
+  has_runs: "HAS {0} RUNS - DELETE THEM FIRST",
+  runs_first: "DELETE THE RUNS FIRST",
+  run_gone: "RUN IS GONE",
+  game_gone: "GAME IS GONE",
+  updated_rank: "UPDATED · {0}",
+  updated: "UPDATED",
+  deleted: "DELETED",
+  deleting: "DELETING...",
+  export_json: "EXPORT JSON",
+  export_csv: "EXPORT CSV",
+  exported: "EXPORTED",
+  err_field_icon: "CHECK THE ICON",
+  err_field_position: "CHECK THE ORDER",
+  aria_edit_run: "EDIT {0}",
+  aria_edit_game: "EDIT {0}",
+  aria_icon: "ICON {0}",
+  aria_move_earlier: "MOVE EARLIER",
+  aria_move_later: "MOVE LATER",
 };
 function t(key, ...args) {
   let s = STRINGS[key] != null ? STRINGS[key] : key;
@@ -490,6 +541,17 @@ function parseCSV(text, columns) {
     columns.forEach(c => { if (!(c in obj)) obj[c] = ""; });
     return obj;
   });
+}
+
+// csvCell and buildCsv are copied from worker/src/csv.js so the export uses the same dialect.
+function csvCell(v) {
+  v = (v == null ? "" : String(v));
+  return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+function buildCsv(name, rows) {
+  const cols = COLUMNS[name];
+  const body = rows.map(r => cols.map(c => csvCell(r[c])).join(",")).join("\n");
+  return cols.join(",") + "\n" + body + (body ? "\n" : "");
 }
 
 function esc(s) {
@@ -588,32 +650,64 @@ function byId(list) {
   return m;
 }
 
-// Rows the Worker confirmed but a read has not returned yet (hs_pending).
+// Changes the Worker confirmed but a read has not returned yet (hs_pending).
+// Entries are { file, op, row, at } with op "add" (default), "update" or "delete" (row is { id }).
 function loadPending() {
   try { const a = JSON.parse(LS.get("hs_pending")); return Array.isArray(a) ? a : []; } catch (e) { return []; }
 }
-function addPending(file, row) {
-  LS.set("hs_pending", JSON.stringify(loadPending().concat({ file, row, at: Date.now() })));
+// A newer entry for the same file and row id supersedes the older ones. An update over a pending add
+// stays an add (the row is not in the CSV yet); a delete is kept even over an add, because the add may
+// already be in the CSV and the delete must still hide it.
+function addPending(file, row, op = "add") {
+  const old = loadPending();
+  const prev = old.find(p => p.file === file && p.row.id === row.id);
+  const kept = old.filter(p => !(p.file === file && p.row.id === row.id));
+  if (op === "update" && prev && (prev.op || "add") === "add") op = "add";
+  LS.set("hs_pending", JSON.stringify(kept.concat({ file, op, row, at: Date.now() })));
 }
-// Drops pending rows that a fetched CSV now contains, or that are older than 15 minutes.
-function pendingFor(file, fetchedRows) {
-  const have = new Set(fetchedRows.map(r => r.id));
+function normRow(file, row) {
+  const out = {};
+  COLUMNS[file].forEach(c => { out[c] = row[c] == null ? "" : String(row[c]); });
+  return out;
+}
+function sameRow(file, a, b) { return COLUMNS[file].every(c => String(a[c] == null ? "" : a[c]) === String(b[c] == null ? "" : b[c])); }
+
+// Applies pending entries to the fetched rows, in order. An entry is dropped once the fetched CSV
+// already shows it (add: id present, update: row equal, delete: id absent) or after 15 minutes.
+function overlayRows(file, fetched) {
+  const fetchedById = byId(fetched);
   const all = loadPending();
-  const live = all.filter(p => Date.now() - p.at < PENDING_MAX_AGE_MS && !(p.file === file && have.has(p.row.id)));
-  if (live.length !== all.length) LS.set("hs_pending", JSON.stringify(live));
-  return live.filter(p => p.file === file).map(p => {
-    const row = {};
-    COLUMNS[file].forEach(c => { row[c] = p.row[c] == null ? "" : String(p.row[c]); });
-    return row;
+  const fresh = all.filter(p => Date.now() - p.at < PENDING_MAX_AGE_MS);
+  const dropped = new Set();
+  fresh.forEach((p, i) => {
+    if (p.file !== file) return;
+    const op = p.op || "add", seen = fetchedById[p.row.id];
+    const done = op === "add" ? !!seen : op === "update" ? !!seen && sameRow(file, seen, p.row) : !seen;
+    if (!done) return;
+    dropped.add(i);
+    fresh.forEach((q, j) => { if (j < i && q.file === file && q.row.id === p.row.id) dropped.add(j); });
   });
+  const live = fresh.filter((_, i) => !dropped.has(i));
+  if (live.length !== all.length) LS.set("hs_pending", JSON.stringify(live));
+  let rows = fetched.slice();
+  live.filter(p => p.file === file).forEach(p => {
+    const op = p.op || "add", at = rows.findIndex(r => r.id === p.row.id);
+    if (op === "add") { if (at < 0) rows.push(normRow(file, p.row)); }
+    else if (op === "update") { if (at >= 0) rows[at] = normRow(file, p.row); }
+    else rows = rows.filter(r => r.id !== p.row.id);
+  });
+  return rows;
+}
+
+// All four tables as CSV strings-only rows, with the pending overlay (also used by the export).
+function tableRows(files, n) {
+  const fetched = parseCSV(files[n].text, COLUMNS[n]).filter(r => r.id);
+  return n === "players" || n === "scores" || n === "games" ? overlayRows(n, fetched) : fetched;
 }
 
 function buildDb(files) {
   if (!FILES.every(n => files[n])) return null;
-  const rows = n => {
-    const fetched = parseCSV(files[n].text, COLUMNS[n]).filter(r => r.id);
-    return n === "players" || n === "scores" || n === "games" ? fetched.concat(pendingFor(n, fetched)) : fetched;
-  };
+  const rows = n => tableRows(files, n);
   const platforms = rows("platforms").map(p => ({ ...p, sort: Number(p.sort) || 0, active: p.active === "1" }));
   const games = rows("games");
   const players = rows("players");
@@ -736,6 +830,11 @@ function renderStatus() {
   }
 }
 
+// The EDIT button is always a sibling of a row link, never inside it.
+function editButton(act, id, label) {
+  return `<button class="edit" data-act="${act}" data-id="${esc(id)}" aria-label="${esc(label)}">${t("edit")}</button>`;
+}
+
 function renderBoardsList(q) {
   const platformId = q.get("platform") || "";
   const games = activeGames().filter(g => !platformId || g.platform_id === platformId);
@@ -746,9 +845,10 @@ function renderBoardsList(q) {
     const best = top
       ? `<span>${padScore(top.value, padWidth(DB.boards[g.id]))}</span><span>${esc(playerName(top.player_id))}</span>`
       : `<span class="label">${t("no_scores")}</span>`;
-    return `<a class="game" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id]))}">
+    const link = `<a class="game" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id]))}">
       ${platformTag(DB.platformById[g.platform_id])}<div class="name g-game">${esc(g.title)}</div>
       <div class="best">${best}</div></a>`;
+    return adminAuthed() ? `<div class="grow" style="${themeStyle(g)}">${link}${editButton("editGame", g.id, t("aria_edit_game", g.title))}</div>` : link;
   }).join("");
   const playerChips = DB.players.slice().sort((a, b) => a.name.localeCompare(b.name))
     .map(p => chip(p.name, hashFor(["player", p.id]), false)).join("");
@@ -759,6 +859,8 @@ function renderBoardsList(q) {
     ${playerChips ? `<div class="section g-white">${t("players")}</div><div class="chips">${playerChips}</div>` : ""}
     <div class="adminrow"><button class="btn ghost" data-act="addGame">${t("plus_game")}</button>
       <button class="btn ghost" data-act="adminOpen" aria-pressed="${adminAuthed()}">${t(adminAuthed() ? "log_out" : "admin")}</button></div>
+    <div class="exportrow"><button class="btn ghost" data-act="exportJson">${t("export_json")}</button>
+      <button class="btn ghost" data-act="exportCsv">${t("export_csv")}</button></div>
   </div>`);
 }
 
@@ -781,12 +883,16 @@ function renderPlayer(playerId) {
   const newest = mine.slice().sort((a, b) => b.played_at.localeCompare(a.played_at) || (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
   const runsHtml = newest.map(s => {
     const g = DB.gameById[s.game_id];
-    return `<a class="run" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id]))}">
+    const link = `<a class="run" style="${themeStyle(g)}" href="${esc(hashFor(["boards", g.id]))}">
       <span class="t">${esc(g.title)}<small>${esc(s.played_at)}</small></span><span class="v">${s.value}</span></a>`;
+    return adminAuthed() ? `<div class="runrow" style="${themeStyle(g)}">${link}${editButton("editScore", s.id, t("aria_edit_run", g.title + " " + s.value))}</div>` : link;
   }).join("");
+  const noRuns = !DB.scores.some(s => s.player_id === playerId);     // every score counts, not just active platforms
+  const deleteBtn = adminAuthed() && noRuns ? `<button class="btn ghost del" data-act="playerDel" data-id="${esc(playerId)}">${t("delete_player")}</button>` : "";
 
   frame(`<div class="main">
     <div class="center g-yellow" style="font-size:26px;line-height:1.5;margin-top:12px">${esc(player.name)}</div>
+    ${deleteBtn}
     ${mine.length ? `<div class="section g-white">${t("best_per_game")}</div>${bestHtml}
       <div class="section g-white">${t("all_runs")}</div>${runsHtml}`
       : `<div class="status label">${t("no_scores")}</div>`}
@@ -1248,7 +1354,7 @@ const SS = {
   remove(k) { try { sessionStorage.removeItem(k); } catch (e) {} },
 };
 const modalHost = document.getElementById("modal");
-const MODAL = { type: null, returnKey: null };            // type: "admin", "game" or null
+const MODAL = { type: null, returnKey: null };            // type: "admin", "game", "score", "gameEdit", "playerDel" or null
 const ADMIN = { value: "", busy: false, error: "", after: null };
 const GAME = {
   platformId: null, query: "", picked: null, theme: null,   // picked: { t, icon, cat }
@@ -1286,13 +1392,28 @@ function modalRefocus(k) {
     : k.act ? modalHost.querySelector(`[data-act="${CSS.escape(k.act)}"]` + (k.dataId ? `[data-id="${CSS.escape(k.dataId)}"]` : "")) : null;
   if (el && !el.disabled) el.focus({ preventScroll: true });
 }
+// A double-tap on DELETE must not land on YES, which renders at the same spot: YES stays disabled for 400ms.
+const CONFIRM_DELAY_MS = 400;
+let confirmShownAt = 0, confirmTimer = 0;
+function confirmArmed() { return Date.now() - confirmShownAt >= CONFIRM_DELAY_MS; }
+function armConfirm() {
+  const yes = document.getElementById("confirm-yes");
+  if (!yes || confirmArmed()) return;
+  yes.disabled = true;
+  clearTimeout(confirmTimer);
+  confirmTimer = setTimeout(() => {
+    const el = document.getElementById("confirm-yes");
+    if (el && !(MODAL.type === "score" ? ES : MODAL.type === "gameEdit" ? EG : EP).busy) el.disabled = false;
+  }, CONFIRM_DELAY_MS - (Date.now() - confirmShownAt) + 20);
+}
 function renderModal(focusFirst) {
   const keep = focusFirst ? null : modalFocusKey();
   const sel = keep && keep.id && document.activeElement.setSelectionRange ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
-  modalHost.innerHTML = MODAL.type === "admin" ? adminHtml() : MODAL.type === "game" ? gameHtml() : "";
+  modalHost.innerHTML = MODAL.type ? MODAL_HTML[MODAL.type]() : "";
   app.inert = !!MODAL.type;
   const pw = document.getElementById("admin-pw");
   if (pw) pw.value = ADMIN.value;                 // never in a value= attribute
+  armConfirm();
   if (focusFirst) {
     const el = MODAL.type === "admin" ? document.getElementById("admin-pw") : modalHost.querySelector(".sheet");
     if (el) el.focus({ preventScroll: true });
@@ -1303,6 +1424,7 @@ function renderModal(focusFirst) {
   }
 }
 function openModal(type) {
+  confirmShownAt = Date.now();
   if (!MODAL.type) MODAL.returnKey = focusKey(document.activeElement);
   MODAL.type = type;
   renderModal(true);
@@ -1516,6 +1638,271 @@ async function gameFailed(status, data, body) {
 }
 
 /* ============================================================
+   Edit, delete and export (M5). Admin only, except export. The sheets live in #modal
+   and share the add-game look; their state is kept here so a re-render never loses a value.
+   ============================================================ */
+const GENRE_ICONS = ["cart", "ball", "car", "ship", "sword", "gem", "flag"];
+const TITLE_ICONS = ["brick", "three", "lblock", "pill"];
+const editStatus = () => ({ busy: false, status: "", error: "", badField: "", body: null });
+const ES = { ...editStatus() };    // edit-score sheet
+const EG = { ...editStatus() };    // edit-game sheet
+const EP = { ...editStatus() };    // delete-player confirm
+const MODAL_HTML = { admin: adminHtml, game: gameHtml, score: editScoreHtml, gameEdit: editGameHtml, playerDel: playerDelHtml };
+
+// Any change starts a new request body; a retry of the same state resends the identical one.
+function editTouch(st) { st.body = null; st.status = ""; st.error = ""; st.badField = ""; }
+function badCls(st, field) { return st.badField === field ? ' bad" aria-invalid="true' : ""; }
+function editLabel(st, idle, working) {
+  return st.busy ? t(working) : st.status === "busy" ? t("busy_retry") : st.status === "offline" ? t("offline_retry") : t(idle);
+}
+function editErr(st) { return st.error ? `<div class="err g-red" role="alert">${esc(st.error)}</div>` : ""; }
+function rebuildDb() { if (FILES_NOW) DB = buildDb(FILES_NOW) || DB; }
+function sheetOpen(label, game, inner) {
+  return `<div class="shade" data-act="mCancel"></div>
+    <div class="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(label)}" style="${game ? themeStyle(game) : ""}">${inner}</div>`;
+}
+// The confirm step swaps the sheet body: a red question, what is being deleted, YES and NO.
+function confirmHtml(st, question, detail, yesAct, noAct) {
+  return `<div class="g-red ttl">${esc(question)}</div>
+    <div class="g-white confirm-line">${esc(detail)}</div>
+    ${editErr(st)}
+    <button class="btn del" id="confirm-yes" data-act="${yesAct}"${st.busy ? " disabled" : ""}>${editLabel(st, "yes_delete", "deleting")}</button>
+    <button class="btn ghost" data-act="${noAct}">${t("no")}</button>`;
+}
+
+// One POST with the admin token; the shared error handling is in editFailed.
+async function sendAdmin(st, path, body, type, onOk, gone) {
+  if (st.busy) return;
+  if (WRITE_KEY.startsWith("REPLACE_")) { st.error = t("err_no_key"); return renderModal(); }
+  st.body = body;
+  st.busy = true; st.error = ""; st.status = ""; st.badField = "";
+  renderModal();
+  let res, data;
+  try {
+    res = await fetch(WORKER_URL + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Highscore-Key": WRITE_KEY, "X-Highscore-Admin": adminToken() || "" },
+      body: JSON.stringify(body),
+    });
+    data = await res.json().catch(() => ({}));
+  } catch (e) { st.busy = false; st.status = "offline"; return renderModal(); }
+  st.busy = false;
+  if (res.ok && data.ok) return onOk(data);
+  editFailed(st, res.status, data, type, gone);
+}
+function editFailed(st, status, data, type, gone) {
+  if (status === 403) {                                // password changed or token expired: ask again, keep the values
+    SS.remove("hs_admin"); render();
+    return requireAdmin(() => openModal(type));
+  }
+  if (status === 404 && gone && data.field === "id") {  // someone removed it already
+    addPending(gone.file, { id: gone.id }, "delete");
+    rebuildDb(); render(); closeModal(false); refresh();
+    return showToast(t(gone.key));
+  }
+  if (status === 503) st.status = "busy";
+  else if (status === 409 && data.error === "game_exists") st.error = t("exists");
+  else if (status === 409 && /_has_scores$/.test(data.error || "")) st.error = t("runs_first");
+  else if (status === 400 && data.error === "invalid_field") {
+    st.badField = data.field || "";
+    st.error = STRINGS["err_field_" + st.badField] ? t("err_field_" + st.badField) : t("err_field");
+  } else st.error = t("err_save", status);
+  renderModal();
+}
+// After a 200: show the change at once (pending overlay), close the sheet, toast.
+function editDone(toast) {
+  rebuildDb(); render(); closeModal(); showToast(toast);
+}
+
+/* ---- edit score ---- */
+function openEditScore(id) {
+  const s = DB.scores.find(r => r.id === id);
+  if (!s || !DB.gameById[s.game_id]) return;
+  Object.assign(ES, editStatus(), {
+    id, gameId: s.game_id, confirm: false,
+    orig: { player_id: s.player_id, value: s.value, played_at: s.played_at, note: s.note },
+    playerId: s.player_id, value: String(s.value), date: s.played_at, note: s.note,
+  });
+  openModal("score");
+}
+// The row was removed by a refresh while the sheet was open: close it cleanly instead of throwing.
+function vanished(key) {
+  setTimeout(() => { closeModal(); showToast(t(key)); }, 0);
+  return "";
+}
+function editScoreHtml() {
+  const game = DB.gameById[ES.gameId];
+  if (!game || !DB.scores.some(r => r.id === ES.id)) return vanished("run_gone");
+  const title = t("edit_score_title") + game.title.toUpperCase();
+  if (ES.confirm) {
+    const line = t("confirm_line", ES.orig.value, playerName(ES.orig.player_id), game.title.toUpperCase());
+    return sheetOpen(title, game, confirmHtml(ES, t("confirm_run"), line, "esYes", "esNo"));
+  }
+  const chips = DB.players.slice().sort((a, b) => a.name.localeCompare(b.name)).map(p =>
+    `<button class="chip${p.id === ES.playerId ? " on" : ""}" data-act="esPlayer" data-id="${esc(p.id)}" aria-pressed="${p.id === ES.playerId}">${esc(p.name)}</button>`).join("");
+  return sheetOpen(title, game, `
+      <div class="g-white ttl">${t("edit_score_title")}<span class="g-game">${esc(game.title.toUpperCase())}</span></div>
+      <div class="g-cyan lbl">${t("step_player")}</div>
+      <div class="chips" role="group" aria-label="${t("step_player")}">${chips}</div>
+      <label class="g-yellow" for="es-score" style="margin-top:0">${t("step_score")}</label>
+      <input id="es-score" class="field${badCls(ES, "value")}" type="text" inputmode="numeric" autocomplete="off" value="${esc(ES.value)}">
+      <div class="more-box"><label for="es-date">${t("date")}</label>
+        <input id="es-date" class="field${badCls(ES, "played_at")}" type="date" min="1985-01-01" max="${tomorrow()}" value="${esc(ES.date)}">
+        <label for="es-note">${t("note")}</label>
+        <input id="es-note" class="field${badCls(ES, "note")}" type="text" maxlength="140" value="${esc(ES.note)}"></div>
+      ${editErr(ES)}
+      <button class="btn" id="es-save" data-act="esSave"${ES.busy ? " disabled" : ""}>${editLabel(ES, "save", "saving")}</button>
+      <button class="btn ghost del" data-act="esAsk">${t("delete")}</button>
+      <button class="btn ghost" data-act="mCancel">${t("cancel")}</button>`);
+}
+function saveEditScore() {
+  if (ES.busy) return;
+  if (!/^\d{1,10}$/.test(ES.value)) { ES.error = t("err_score"); ES.badField = "value"; return renderModal(); }
+  const o = ES.orig;
+  if (ES.playerId === o.player_id && Number(ES.value) === o.value && ES.date === o.played_at && ES.note.trim() === o.note) return closeModal();
+  const body = ES.body || { id: ES.id, player_id: ES.playerId, value: Number(ES.value), played_at: ES.date, note: ES.note.trim() };
+  const id = ES.id;
+  sendAdmin(ES, "/score/update", body, "score", data => scoreEdited(data, id), { key: "run_gone", file: "scores", id });
+}
+function scoreEdited(data, id) {
+  addPending("scores", data.score, "update");
+  rebuildDb();
+  const board = DB.boards[data.score.game_id] || [];
+  editDone(t("updated_rank", ordinal(board.findIndex(r => r.id === id) + 1)));   // no NEW HIGH SCORE: an edit is a correction
+}
+function deleteScore() {
+  const id = ES.id;                                  // captured: the sheet may be reopened for another run before the reply
+  sendAdmin(ES, "/score/delete", ES.body || { id }, "score", () => {
+    addPending("scores", { id }, "delete");
+    editDone(t("deleted"));
+  }, { key: "run_gone", file: "scores", id });
+}
+
+/* ---- edit game ---- */
+function openEditGame(id) {
+  const g = DB.gameById[id], list = activeGames(), pos = list.findIndex(x => x.id === id) + 1;
+  if (!g || !pos) return;
+  const orig = { title: g.title, theme: themeOr(g.theme, g.platform_id), icon: iconKey(g) };
+  Object.assign(EG, editStatus(), {
+    id, confirm: false, n: list.length, pos, origPos: pos, orig, ...orig,
+    runs: DB.scores.filter(s => s.game_id === id).length,
+  });
+  openModal("gameEdit");
+}
+function editGameHtml() {
+  const g = DB.gameById[EG.id];
+  if (!g) return vanished("game_gone");
+  const label = t("edit_game_title");
+  if (EG.confirm) return sheetOpen(label, g, confirmHtml(EG, t("confirm_game"), g.title.toUpperCase(), "egYes", "egNo"));
+  const swatches = Object.keys(THEMES).map(k =>
+    `<button class="sw${k === EG.theme ? " on" : ""}" style="${themeVars(k)}" data-act="egTheme" data-id="${k}" aria-pressed="${k === EG.theme}" aria-label="${esc(t("theme_" + k))}"></button>`).join("");
+  const icons = GENRE_ICONS.concat(TITLE_ICONS.includes(EG.orig.icon) ? [EG.orig.icon] : []).map(k =>
+    `<button class="icb${k === EG.icon ? " on" : ""}" data-act="egIcon" data-id="${k}" aria-pressed="${k === EG.icon}" aria-label="${esc(t("aria_icon", k.toUpperCase()))}"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${k}"/></svg></button>`).join("");
+  const del = EG.runs
+    ? `<button class="btn ghost del" data-act="egAsk" disabled>${t("delete")}</button><div class="note-line label">${t("has_runs", EG.runs)}</div>`
+    : `<button class="btn ghost del" data-act="egAsk">${t("delete")}</button>`;
+  return `<div class="shade" data-act="mCancel"></div>
+    <div class="sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(label)}" style="${themeVars(EG.theme)}">
+      <div class="g-white ttl">${label}</div>
+      <div class="gm-prev"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${EG.icon}"/></svg><span class="g-game" id="eg-prev">${esc(EG.title)}</span></div>
+      <label class="g-yellow" for="eg-title" style="margin-top:0">${t("title")}</label>
+      <input id="eg-title" class="field gm-q${badCls(EG, "title")}" type="text" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(EG.title)}">
+      <div class="g-cyan lbl">${t("ag_theme")}</div>
+      <div class="swatches" role="group" aria-label="${t("ag_theme")}">${swatches}</div>
+      <div class="g-cyan lbl">${t("icon")}</div>
+      <div class="icons" role="group" aria-label="${t("icon")}">${icons}</div>
+      <div class="g-cyan lbl">${t("order")}</div>
+      <div class="ord"><button class="arr g-cyan" data-act="egEarlier" aria-label="${t("aria_move_earlier")}"${EG.pos <= 1 ? " disabled" : ""}>${t("prev")}</button>
+        <span class="g-white" id="eg-pos">${t("position", EG.pos, EG.n)}</span>
+        <button class="arr g-cyan" data-act="egLater" aria-label="${t("aria_move_later")}"${EG.pos >= EG.n ? " disabled" : ""}>${t("next")}</button></div>
+      ${editErr(EG)}
+      <button class="btn" id="eg-save" data-act="egSave"${EG.busy ? " disabled" : ""}>${editLabel(EG, "save", "saving")}</button>
+      ${del}
+      <button class="btn ghost" data-act="mCancel">${t("cancel")}</button>
+    </div>`;
+}
+function saveEditGame() {
+  if (EG.busy) return;
+  const title = EG.title.trim(), moved = EG.pos !== EG.origPos, o = EG.orig;
+  if (!title) { EG.error = t("err_field_title"); EG.badField = "title"; return renderModal(); }
+  if (!moved && title === o.title && EG.theme === o.theme && EG.icon === o.icon) return closeModal();
+  const body = EG.body || { id: EG.id, title, theme: EG.theme, icon: EG.icon, ...(moved ? { position: EG.pos } : {}) };
+  sendAdmin(EG, "/game/update", body, "gameEdit", gameEdited, { key: "game_gone", file: "games", id: EG.id });
+}
+// One pending update per row that differs: the edited game, and any game whose sort moved.
+function gameEdited(data) {
+  (data.games || [data.game]).forEach(row => {
+    const have = DB.gameById[row.id];
+    if (!have || !sameRow("games", have, row)) addPending("games", row, "update");
+  });
+  editDone(t("updated"));
+}
+function deleteGame() {
+  const id = EG.id;
+  sendAdmin(EG, "/game/delete", EG.body || { id }, "gameEdit", () => {
+    addPending("games", { id }, "delete");
+    editDone(t("deleted"));
+  }, { key: "game_gone", file: "games", id });
+}
+function moveGameInSheet(delta) {
+  EG.pos = Math.min(EG.n, Math.max(1, EG.pos + delta));
+  editTouch(EG); renderModal();
+}
+
+/* ---- delete player ---- */
+function openPlayerDelete(id) {
+  if (!DB.playerById[id]) return;
+  Object.assign(EP, editStatus(), { id });
+  openModal("playerDel");
+}
+function playerDelHtml() {
+  return sheetOpen(t("delete_player"), null, confirmHtml(EP, t("confirm_player", playerName(EP.id)), "", "pdYes", "mCancel"));
+}
+function deletePlayer() {
+  const id = EP.id;
+  sendAdmin(EP, "/player/delete", EP.body || { id }, "playerDel", () => {
+    addPending("players", { id }, "delete");
+    rebuildDb(); closeModal(false);
+    location.hash = "#/boards";
+    showToast(t("deleted"));
+  }, null);
+}
+
+/* ---- export (everyone: the data is public anyway) ---- */
+function downloadText(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportJson() {
+  const out = { app: "highsc0re", exported_at: new Date().toISOString() };
+  FILES.forEach(n => { out[n] = tableRows(FILES_NOW, n).map(r => normRow(n, r)); });
+  downloadText(`highsc0re-${today()}.json`, JSON.stringify(out, null, 2), "application/json");
+  showToast(t("exported"));
+}
+// Defence in depth: a hand-edited CSV might hold a formula, so any cell starting with = + - @ gets a leading '.
+const guardCell = v => /^[=+\-@\t\r]/.test(String(v == null ? "" : v)) ? "'" + v : v;
+function scoresCsv() {
+  const games = byId(tableRows(FILES_NOW, "games")), platforms = byId(tableRows(FILES_NOW, "platforms")), players = byId(tableRows(FILES_NOW, "players"));
+  const cols = ["played_at", "platform", "game", "initials", "score", "note"];
+  const rows = tableRows(FILES_NOW, "scores")
+    .sort((a, b) => b.played_at.localeCompare(a.played_at) || (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))
+    .map(s => {
+      const g = games[s.game_id] || {}, p = platforms[g.platform_id] || {}, pl = players[s.player_id] || {};
+      return [s.played_at, p.short || g.platform_id || "", g.title || s.game_id, pl.name || s.player_id.toUpperCase(), s.value, s.note];
+    });
+  return cols.join(",") + "\n" + rows.map(r => r.map(v => csvCell(guardCell(v))).join(",")).join("\n") + (rows.length ? "\n" : "");
+}
+function exportCsv() {
+  downloadText(`highsc0re-scores-${today()}.csv`, "\uFEFF" + scoresCsv(), "text/csv;charset=utf-8");
+  showToast(t("exported"));
+}
+
+/* ============================================================
    Events (delegated, so re-rendering never loses a handler)
    ============================================================ */
 const ACTIONS = {
@@ -1559,6 +1946,25 @@ const ACTIONS = {
   gmFree() { pickFree(); return false; },
   gmTheme(d) { GAME.theme = d.id; GAME.body = null; GAME.status = ""; renderLower(); return false; },
   gmAdd() { submitGame(); return false; },
+  editScore(d) { requireAdmin(() => openEditScore(d.id)); return false; },
+  editGame(d) { requireAdmin(() => openEditGame(d.id)); return false; },
+  playerDel(d) { requireAdmin(() => openPlayerDelete(d.id)); return false; },
+  esPlayer(d) { ES.playerId = d.id; editTouch(ES); renderModal(); return false; },
+  esSave() { saveEditScore(); return false; },
+  esAsk() { confirmShownAt = Date.now(); ES.confirm = true; editTouch(ES); renderModal(true); return false; },
+  esNo() { ES.confirm = false; editTouch(ES); renderModal(true); return false; },
+  esYes() { if (confirmArmed()) deleteScore(); return false; },
+  egTheme(d) { EG.theme = d.id; editTouch(EG); renderModal(); return false; },
+  egIcon(d) { EG.icon = d.id; editTouch(EG); renderModal(); return false; },
+  egEarlier() { moveGameInSheet(-1); return false; },
+  egLater() { moveGameInSheet(1); return false; },
+  egSave() { saveEditGame(); return false; },
+  egAsk() { confirmShownAt = Date.now(); EG.confirm = true; editTouch(EG); renderModal(true); return false; },
+  egNo() { EG.confirm = false; editTouch(EG); renderModal(true); return false; },
+  egYes() { if (confirmArmed()) deleteGame(); return false; },
+  pdYes() { if (confirmArmed()) deletePlayer(); return false; },
+  exportJson() { exportJson(); return false; },
+  exportCsv() { exportCsv(); return false; },
 };
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]");
@@ -1573,6 +1979,17 @@ modalHost.addEventListener("input", e => {
     if (GAME.picked) { GAME.picked = null; touchGame(); }
     renderLower();
   } else if (el.id === "admin-pw") { ADMIN.value = el.value; el.classList.remove("bad"); el.removeAttribute("aria-invalid"); }
+  else if (el.id === "es-score") {
+    const cleaned = el.value.replace(/[\s.,]/g, "");
+    if (cleaned !== el.value) el.value = cleaned;
+    ES.value = cleaned; editTouch(ES); el.classList.remove("bad");
+  } else if (el.id === "es-date") { ES.date = el.value; editTouch(ES); el.classList.remove("bad"); }
+  else if (el.id === "es-note") { ES.note = el.value; editTouch(ES); el.classList.remove("bad"); }
+  else if (el.id === "eg-title") {
+    EG.title = el.value; editTouch(EG); el.classList.remove("bad");
+    const prev = document.getElementById("eg-prev");
+    if (prev) prev.textContent = el.value;
+  }
 });
 
 app.addEventListener("input", e => {

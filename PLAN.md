@@ -1,7 +1,7 @@
 # HIGHSC0RE plan
 
-Status: revised with the owner's final decisions (section 5). The visual reference is
-`design/mockup.html`.
+Status: M1–M4 built and live. M5 (edit, delete, export) refined 2026-12-10, with new open
+questions O11–O19 in section 5. The visual reference is `design/mockup.html`.
 
 ## 1. Goal
 
@@ -43,8 +43,9 @@ manifest.json  sw.js  icon.svg  icon-192.png  icon-512.png  (M6)
     when the builder removes it.
   - `hs_last_player`
   - `hs_ratelimit_until`
-- **sessionStorage:** `hs_admin`, the admin password that was accepted. It's asked for once
-  and remembered for the session, the same as wishlistr's `wl_mode`.
+- **sessionStorage:** `hs_admin`, the 12-hour admin **token** that `/admin/check` returned
+  for the accepted password (the password itself is never stored). It's asked for once per
+  session, the same idea as wishlistr's owner view.
 - **CSV dialect:** `parseCSV`, `csvCell` and `buildCsv` are copied from
   `../wishlistr/worker/src/index.js`, with a column list per file. Page and Worker use
   identical code. Line endings are `\n`, there's a trailing newline and no BOM.
@@ -233,8 +234,10 @@ shares one IP, so the page reads sparingly:
 - Base URL: `WORKER_URL`.
 - Every route is `POST` with a JSON object body of at most 4 KB, and every response is JSON.
 - Every request sends `X-Highscore-Key: <WRITE_KEY>`.
-- Admin routes also send `X-Highscore-Admin: <password>`, which is checked against the
-  `ADMIN_PASSWORD` secret.
+- Admin routes also send `X-Highscore-Admin`. On `/admin/check` it holds the password,
+  checked against the `ADMIN_PASSWORD` secret, and the reply carries a token
+  (`exp + "." + base64url(HMAC-SHA256(ADMIN_PASSWORD, exp))`, valid 12 h). Every other admin
+  route accepts **only** that token.
 - Secrets: `GITHUB_TOKEN`, `HIGHSCORE_KEY` and `ADMIN_PASSWORD`. Compare them after `.trim()`,
   as wishlistr does.
 - CORS:
@@ -254,11 +257,13 @@ shares one IP, so the page reads sparingly:
 | 400 | `unsupported_score_type` | anything except `points` |
 | 401 | `unauthorized` | the write key is wrong or missing |
 | 403 | `forbidden` | the admin password is wrong (admin routes) |
-| 404 | `not_found` | unknown route, or the `game_id`/`player_id`/`platform_id`/score `id` doesn't exist, or the platform is inactive (`/game`) |
+| 404 | `not_found` | unknown route, or the `game_id`/`player_id`/`platform_id`/score `id` doesn't exist (for `/score/update` and `/game/update`, `field` is `id`), or the platform is inactive (`/game`) |
 | 405 | `method_not_allowed` | the method isn't POST or OPTIONS |
 | 409 | `initials_taken` | `new_player.initials` already exists |
 | 409 | `game_exists` | the same title is already on that platform |
 | 409 | `id_conflict` | the score `id` already exists with different content |
+| 409 | `game_has_scores` | `/game/delete` on a game that still has runs (M5) |
+| 409 | `player_has_scores` | `/player/delete` on a player who still has runs (M5) |
 | 413 | `too_large` | the body is over 4 KB |
 | 500 | `not_configured` | a secret is missing |
 | 502 | `github_error` | GitHub returned something unexpected; its status goes in `message` |
@@ -315,19 +320,79 @@ The success response:
   catalog.
 - It returns `{ ok, game, commit }`. The commit message is `Game: <id>`.
 
-#### Other admin routes
+#### `POST /admin/check`: admin (password)
 
-- **`POST /score/update`:** the body is `{ id, player_id, value, played_at, note }`. The game
-  can't be changed: delete the score and add it again. It returns `{ ok, score, commit }`, and
-  the commit message is `Edit: <id>`.
-- **`POST /score/delete`:** the body is `{ id }`. If the id is already gone, it returns
-  `{ ok: true, deleted: false }`. The commit message is `Delete: <id>`.
-- **`POST /admin/check`:** the body is `{}`. It returns `{ ok: true }` or 403.
+The body is `{}`. It returns `{ ok: true, token }` or 403. A missing `ADMIN_PASSWORD` gives
+500 `not_configured`.
 
-**Admin UX:** the first time someone uses `+ GAME`, EDIT, DELETE or the footer ADMIN link in a
-session, a password prompt opens. The page calls `/admin/check`. If that succeeds, it stores
-the password in `hs_admin`, shows an `ADMIN` badge and continues with the action. If an admin
-route ever returns 403, the page clears `hs_admin` and asks again.
+#### Edit and delete routes (M5): admin (token)
+
+All five go through the shared `writeWithRetry`, so each is **one commit** with the 2.6 retry
+and 503 `busy`. All are **naturally idempotent**: resending the same body after a lost reply
+or a 503 never does anything twice. None of them ever changes an `id`.
+
+| route | body | reads | does | commit message |
+|---|---|---|---|---|
+| `/score/update` | `{ id, player_id, value, played_at, note }` | games, players, scores | replaces those 4 fields in place | `Edit: <id> <player_id> <game_id> <value>` |
+| `/score/delete` | `{ id }` | scores | removes the row | `Delete: <id> <player_id> <game_id> <value>` |
+| `/game/update` | `{ id, title, theme, icon, position }` | platforms, games | replaces title, theme, icon; may reorder | `Edit game: <id>` |
+| `/game/delete` | `{ id }` | games, scores | removes the row | `Delete game: <id>` |
+| `/player/delete` | `{ id }` | players, scores | removes the row | `Delete player: <id>` |
+
+**`/score/update`**
+- All five fields are required. `id` matches `^s_[a-z0-9]{10}$`; the score must exist (404,
+  `field: "id"`).
+- `player_id` must be an **existing** player (404). There's no `new_player` here.
+- `value`, `played_at` and `note` use the `/score` rules (2.2). `display` is recomputed as
+  `String(value)`.
+- `game_id`, `device` and `created_at` are kept. The game can't be changed: delete the run
+  and add it again.
+- If the game's `score_type` isn't `points`, the answer is `unsupported_score_type`.
+- If nothing changes, it returns `{ ok: true, unchanged: true, score, commit: null }` and
+  writes nothing. Otherwise `{ ok: true, unchanged: false, score, commit }`.
+
+**`/score/delete`**
+- `id` as above. If it's already gone: `{ ok: true, deleted: false, commit: null }`.
+  Otherwise `{ ok: true, deleted: true, score: <removed row>, commit }`.
+- **Hard delete** (O12). Git history is the undo. Score ids are random, so a new score never
+  reuses one. The only way back is the page resending the *same* `/score` body, which can't
+  happen once that sheet has closed.
+
+**`/game/update`**
+- `id` must exist (404). `platform_id`, `score_type`, `notes` and `created_at` are kept.
+- `title`: the `/game` rules, and `game_exists` (409) if another game **on the same
+  platform** has the same normalised title. The `id` stays the same even when the title
+  changes (ids are never rewritten, so scores stay attached).
+- `theme` and `icon`: as `/game`. `icon` is required here.
+- `position` is optional: an integer from 1 to the number of games on active platforms, the
+  game's wanted place in the front-page strip. When it's present and differs from the
+  current place:
+  1. take every game in the 2.2 order (numeric `sort`, then CSV order);
+  2. take the game out; among the remaining games on active platforms, re-insert it
+     **before** the one at index `position - 1`, or right after the last of them if
+     `position` is the last place;
+  3. renumber every row's `sort` as 10, 20, 30... in that order (rows on inactive platforms
+     keep their relative place).
+  Otherwise no `sort` changes. Out of range gives `invalid_field` `position`.
+- Unchanged fields and no move gives `{ ok, unchanged: true, game, commit: null }`; otherwise
+  `{ ok, unchanged: false, game, games: <all rows, for the new sort values>, commit }`.
+
+**`/game/delete`** and **`/player/delete`**
+- `id` checked against `^[a-z0-9-]{1,60}$` (games) or `^[a-z0-9]{3}$` (players).
+- Already gone: `{ ok: true, deleted: false, commit: null }`.
+- **Blocked while any score references the id** (O13, O14): 409 `game_has_scores` or
+  `player_has_scores`, with the count in `message`. There's no cascade.
+- Otherwise the row is removed: `{ ok: true, deleted: true, commit }`.
+- Because only an unreferenced row can be deleted, re-adding the same title or initials later
+  gives the same id again. That's the one allowed exception to "ids are never reused": no
+  score can ever point at the old row (O14).
+
+**Admin UX:** the first time someone uses `+ GAME`, the footer `ADMIN` button or (from M5) an
+`EDIT` button in a session, a password prompt opens. The page calls `/admin/check`. If that
+succeeds, it stores the returned **token** in `hs_admin`, shows an `ADMIN` badge and continues
+with the action. If an admin route ever returns 403 (the password changed, or the token
+expired after 12 h), the page clears `hs_admin`, asks again, and then reopens the same form
+with its values.
 
 ### 2.6 Concurrent writes: atomic commits with retry
 
@@ -630,7 +695,7 @@ dr-mario-gb,gb,Dr. Mario,points,pink,pill,40,,2026-12-09T00:00:00Z
      the next one. With 1 game, the arrows are disabled.
    - The strip **slides** horizontally with the board change, using a ~200 ms
      `transform: translateX` transition.
-   - Admin mode (M4) adds a small `+` tab after the last game.
+   - Admin mode (M4) adds a small `+` button next to the dots (item 3).
 3. **Dots:** one `●` per game, with the current one in `--game` glow and the others
    `--label`.
 4. **Bezel:** a neon frame in the game's colour, as in the mockup's `.bezel`.
@@ -867,8 +932,8 @@ export (O8).
 **Where it lives:**
 - The ALL page (`#/boards`) gets a footer with `+ GAME` and `ADMIN`, visible to everyone and
   password-gated.
-- In admin mode, the front-page tab strip shows a small `+` tab after the last game, which
-  opens the same modal.
+- In admin mode, the front page shows a small `+` button next to the dots, which opens the
+  same modal.
 
 **The add-game modal**, a sheet with the same look as the add-score sheet:
 1. **PLATFORM:** chips for the active platforms. The current board's platform is
@@ -928,7 +993,8 @@ export (O8).
     - A mocked 200 opens the modal, and a second `+ GAME` in the same session doesn't ask
       again.
     - A new browser context asks again.
-    - The `+` tab is absent from the strip without admin, and present with it.
+    - The `+` button next to the dots (in the dots row, not in the tab strip) is absent
+      without admin and present with it, and is at least 44×44.
 14. **Add from the catalog:**
     - On NES, search `excite`, tap `Excitebike`, then `ADD`.
     - This sends exactly one POST to `/game` with `from_catalog: true` and the catalog entry's
@@ -983,38 +1049,241 @@ export (O8).
 
 ### M5: edit, delete and export
 
-This uses M4's admin gate (`hs_admin`, `/admin/check`, the prompt). Add-game moved to M4.
+The owner can fix a typo'd score, remove a mistaken run, tidy a game (title, colour, icon,
+order), remove a mistaken game or empty initials, and download a backup, all from the phone.
+It reuses M4's admin gate (`hs_admin` token, `/admin/check`, the prompt, the `ADMIN` badge)
+and M4's sheet look. There's **no second password**: CLAUDE.md's "soft password like
+wishlistr's owner view" is exactly M4's gate (O11). Export needs no password.
 
-**Files:** `index.html`, `worker/src/index.js`, `worker/test/worker.test.mjs`. The ALL-page
-footer gains `EXPORT JSON` and `EXPORT CSV`.
+**Files:**
+- `index.html`: the edit-score sheet, the edit-game sheet, the confirm step, `DELETE PLAYER`,
+  the pending overlay for edits and deletes, export, `csvCell`/`buildCsv` (copied
+  byte-for-byte from `worker/src/csv.js`), new `STRINGS`
+- `worker/src/index.js`: the five routes in 2.5 (added to `ADMIN_ROUTES`), all through
+  `writeWithRetry`
+- `worker/test/worker.test.mjs`
+- `tests/edit.spec.js`, `tests/export.spec.js` (Playwright)
+- No CSV schema change. No change to `worker/src/csv.js`.
 
-**Acceptance:**
-1. EDIT or DELETE with no `hs_admin` set uses M4's prompt. After one success there's no
-   further prompt that session.
-2. EDIT and DELETE:
-   - In admin mode, every row in the player page's run list and in a `RECENT` list (the
-     latest 50, on `#/boards`) has EDIT and DELETE buttons. Outside admin mode they aren't in
-     the DOM.
-   - EDIT changes the player, value, date or note.
-   - DELETE asks for confirmation.
-   - Both update the view without a reload.
-   - A 403 clears `hs_admin` and asks again.
-3. Worker:
-   - `/score/update` and `/score/delete` return 403 without the right header.
-   - Deleting an id that's already gone returns `{ ok: true, deleted: false }`.
-   - Update re-validates the value.
-   - The PATCH-422 retry tests from M2 are repeated for update and delete.
-4. Export, which works for everyone (the data is public):
-   - `EXPORT JSON` downloads `highsc0re-YYYY-MM-DD.json` containing
-     `{platforms, games, players, scores}`.
-   - `EXPORT CSV` downloads `highsc0re-scores-YYYY-MM-DD.csv` with the columns
-     `played_at,platform,game,initials,score,note`.
-   - No exported field starts with `= + - @`.
+#### Where the controls live (admin mode only; not in the DOM otherwise)
 
-5. **Regression:** all earlier suites pass.
+- **Player page, `ALL RUNS`:** each run row gets a 44×44 `EDIT` button **beside** the row
+  link (a sibling, never nested inside the `<a>`). The `BEST PER GAME` rows get none: they
+  repeat runs from the list below.
+- **Player page, no runs at all** (counting every score, not just active platforms): a
+  `DELETE PLAYER` ghost button under the name.
+- **ALL page (`#/boards`):** each game row gets a 44×44 `EDIT` button beside it.
+- **The front-page board gets no controls.** The bezel grid stays exactly as in M3. An admin
+  taps a row, lands on that player's page, and taps `EDIT` (O18).
+- To get the controls, log in with the ALL-page footer `ADMIN` button (M4). The `EDIT`
+  buttons then appear without a reload.
 
-**Out of scope:** editing or deleting games and players (edit the CSV on GitHub), changing a
-game's theme or icon after it's created (Later), bulk operations.
+#### Edit-score sheet (`MODAL.type = "score"`)
+
+- Heading `EDIT SCORE · <GAME TITLE>`.
+- **PLAYER:** chips for every existing player, the run's player pre-selected. No `+NEW`
+  (fixing a wrong player means picking the right existing one; O14).
+- **SCORE:** pre-filled, same field and parsing as the add-score sheet.
+- **DATE** and **NOTE:** always open (no `MORE`), pre-filled.
+- Buttons: `SAVE` (yellow), `DELETE` (red ghost), `CANCEL` (ghost). Shade tap and `Esc`
+  cancel.
+- `SAVE` sends one `/score/update` with all five fields. `SAVE` with nothing changed closes
+  the sheet without a request.
+- **Delete needs a confirm step** inside the same sheet: the body swaps to
+  `DELETE THIS RUN?`, a line `254300 · SKC · TETRIS`, then `YES, DELETE` (red) and `NO`
+  (ghost, back to the form). No `window.confirm` (it can't be styled or reliably tested).
+- After a 200:
+  - the sheet closes, the view re-renders from the pending overlay (below);
+  - toast `UPDATED · 3RD` (the run's new board rank, computed locally) or `DELETED`;
+  - **no NEW HIGH SCORE! screen**, even if an edit makes the run the record: an edit is a
+    correction, not a new run (O17).
+
+#### Edit-game sheet (`MODAL.type = "gameEdit"`)
+
+- A preview (icon and title in the chosen theme), as in the add-game modal.
+- **TITLE:** a text field, pre-filled, max 80.
+- **THEME:** the 8 swatches from M4, current one selected.
+- **ICON:** 44×44 buttons for `cart` and the 6 genre icons, plus the game's current icon if
+  it's one of the 4 title icons, so the series rule (2.3b) can't be broken from the UI (O16).
+- **ORDER:** `◀` `3 / 6` `▶`. The arrows change a local position, clamped to 1..N (no wrap),
+  and are disabled at the ends. Nothing is sent until `SAVE`.
+- Buttons: `SAVE`, `DELETE` (red ghost), `CANCEL`.
+  - If the game has runs, `DELETE` is disabled and a `label` line reads `HAS 12 RUNS - DELETE
+    THEM FIRST` (O13). The Worker enforces this too.
+  - Otherwise `DELETE` uses the same confirm step: `DELETE THIS GAME?` plus the title.
+- `SAVE` sends one `/game/update` (`position` only if it changed). After a 200 the strip,
+  dots, ALL list and theme update at once; toast `UPDATED`.
+
+#### Delete player
+
+- `DELETE PLAYER` opens the confirm step (`DELETE SKC?`, `YES, DELETE`, `NO`) in a small
+  sheet, then sends `/player/delete`.
+- After a 200 the page goes to `#/boards`, toast `DELETED`. The initials are free again
+  (that's the point: removing `SCK` after its run was moved to `SKC`).
+
+#### Sending, errors and retries (same as M3/M4)
+
+- One request per action. The body is built once and **resent identically** on retry.
+- 503: the button becomes `BUSY - TAP TO RETRY`. No network: `NO CONNECTION - TAP TO RETRY`.
+  Both keep the sheet and its values.
+- 403: clear `hs_admin`, show the prompt, and after a new token reopen the same sheet with
+  its values (as `gameFailed` does in M4).
+- 400 `invalid_field` marks the field (`value`, `played_at`, `note`, `title`, `theme`,
+  `icon`, `position`) with the existing `err_field_*` strings.
+- 404 on an edit or delete of a score or game: `RUN IS GONE` / `GAME IS GONE`, then refetch
+  and close the sheet. 409 `game_exists`: `ALREADY ON THE LIST`. 409 `*_has_scores`:
+  `DELETE THE RUNS FIRST`.
+- `deleted: false` and `unchanged: true` count as success (the wanted state already holds).
+
+#### Pending overlay for edits and deletes (`hs_pending`)
+
+M2's `hs_pending` only handles **added** rows, and drops an entry as soon as the fetched CSV
+contains its id, which would instantly undo an edit on screen. M5 extends the entries:
+
+- `{ file, op, row, at }`, with `op` one of `add` (the default for old entries with no `op`),
+  `update`, `delete`. For `delete`, `row` is `{ id }`.
+- Entries are applied to the fetched rows in `at` order: `add` appends if the id is missing,
+  `update` replaces the row with that id (or the pending `add` row), `delete` removes it.
+- An entry is dropped when the fetched CSV **already shows it**: `add` when the id is
+  present, `update` when the fetched row equals `row` on every column in `COLUMNS[file]`,
+  `delete` when the id is absent. Or after 15 minutes, as before.
+- A `/game/update` that moved a game stores one `update` per row in the response's `games`
+  list whose `sort` changed.
+- `buildDb` keeps going through `pendingFor`, so ranks, records, the first-board choice and
+  the player page all recompute from the overlaid rows.
+
+#### Export (everyone)
+
+- The ALL page footer gets a second row: `EXPORT JSON` and `EXPORT CSV` (ghost buttons,
+  ≥44px). They're visible without admin; the data is public anyway.
+- Built **client-side** from the loaded data, with the pending overlay applied. No network
+  request. Downloaded with a `Blob`, an `<a download>` and `URL.revokeObjectURL`.
+- **JSON:** `highsc0re-YYYY-MM-DD.json` (local date), pretty-printed with 2 spaces:
+  `{ "app": "highsc0re", "exported_at": "<ISO UTC>", "platforms": [...], "games": [...],
+  "players": [...], "scores": [...] }`. Each row has exactly the `COLUMNS[file]` keys, in that
+  order, and **string values exactly as in the CSV** (so it can be turned back into the CSVs
+  without loss).
+- **CSV:** `highsc0re-scores-YYYY-MM-DD.csv`, one row per score (all platforms), newest
+  `played_at` first, then newest `created_at`. Columns
+  `played_at,platform,game,initials,score,note` (platform `short`, game title, player name).
+  - Written with the copied `csvCell`/`buildCsv` dialect, `\n` line endings, trailing newline.
+  - **Starts with a UTF-8 BOM** so Excel shows `Pokémon` correctly (O15). The repo CSVs keep
+    no BOM.
+  - Any cell starting with `= + - @` gets a leading `'` (defence in depth: the Worker already
+    rejects those, but a hand-edited CSV might not).
+- After the download starts, toast `EXPORTED`.
+
+#### New `STRINGS` (all English, uppercase)
+
+`edit`, `edit_score_title` (`EDIT SCORE · `), `edit_game_title` (`EDIT GAME`), `delete`,
+`delete_player`, `confirm_run` (`DELETE THIS RUN?`), `confirm_game` (`DELETE THIS GAME?`),
+`confirm_player` (`DELETE {0}?`), `yes_delete` (`YES, DELETE`), `no`, `title`, `icon`,
+`order`, `position` (`{0} / {1}`), `has_runs` (`HAS {0} RUNS - DELETE THEM FIRST`),
+`runs_first` (`DELETE THE RUNS FIRST`), `run_gone` (`RUN IS GONE`), `game_gone`
+(`GAME IS GONE`), `updated_rank` (`UPDATED · {0}`), `updated`, `deleted`, `export_json`,
+`export_csv`, `exported`, `err_field_icon`, `err_field_position`, `deleting`
+(`DELETING...`), and `aria_edit_run` / `aria_edit_game` (`EDIT {0}`) for the icon-free
+`EDIT` buttons' accessible names.
+
+#### Acceptance
+
+Setup as in M3 (390×844, `hasTouch`, fixtures, Worker mocked). "Admin mode" means
+`sessionStorage.hs_admin` holds a mocked token.
+
+**Gate and placement**
+1. Outside admin mode there's no `EDIT` button and no `DELETE PLAYER` anywhere in the DOM
+   (front page, ALL page, player page). `EXPORT JSON` and `EXPORT CSV` are present on the
+   ALL page.
+2. In admin mode, every `ALL RUNS` row on `#/player/jam` has an `EDIT` button that is a
+   sibling of the row link (not a descendant of any `<a>`), at least 44×44. `BEST PER GAME`
+   rows have none. Every game row on `#/boards` has one. The front-page bezel has none.
+3. Logging in through the footer `ADMIN` button with a mocked `/admin/check` 200 makes the
+   `EDIT` buttons appear without a reload. `LOG OUT` removes them.
+
+**Edit a score**
+4. `EDIT` on a JAM Tetris run opens `EDIT SCORE · TETRIS` with the JAM chip selected and the
+   value, date and note pre-filled. There's no `+NEW` chip.
+5. Changing the score to `300000` and tapping `SAVE` sends exactly **one** POST to
+   `/score/update` with body `{id, player_id:"jam", value:300000, played_at, note}` and the
+   `X-Highscore-Admin` token. `SAVE` without changes sends nothing and closes the sheet.
+6. After a mocked 200, without a reload: the Tetris board shows `300000` at the right rank,
+   the player page shows the new value, a toast contains `UPDATED` and the board rank, and no
+   NEW HIGH SCORE! overlay appears. A refetch that returns the **old** `scores.csv` still
+   shows `300000`; a refetch whose CSV has the edited row clears the entry from `hs_pending`.
+7. Changing the player chip to `SKC` sends `player_id: "skc"`; afterwards the run is on
+   SKC's page and gone from JAM's.
+8. A mocked 503 keeps the sheet with its values and shows `BUSY - TAP TO RETRY`; the retry
+   body is byte-identical. Offline shows `NO CONNECTION - TAP TO RETRY`. A 400 with
+   `field: "played_at"` marks the date field. A 404 shows `RUN IS GONE`.
+9. A mocked 403 clears `hs_admin` and opens the password prompt; after a mocked
+   `/admin/check` 200 the edit sheet is back with the typed value.
+
+**Delete a score**
+10. `DELETE` shows `DELETE THIS RUN?` with the value, initials and title, and sends nothing.
+    `NO` returns to the form with values intact; nothing is sent.
+11. `YES, DELETE` sends one POST to `/score/delete` with `{ id }`. After a mocked 200 the run
+    is gone from the board and the player page, the ranks below it move up by one, and the
+    toast says `DELETED`. It stays gone through a refetch of the old CSV. A mocked
+    `{ ok: true, deleted: false }` behaves the same.
+
+**Games and players**
+12. `EDIT` on Dr. Mario (ALL page) opens `EDIT GAME` with the title, the `pink` swatch and
+    the `pill` icon selected. The icon row has exactly 8 buttons (`cart`, 6 genre icons,
+    `pill`); on a `cart` game it has 7.
+13. The order shows `4 / 4` with `▶` disabled. Picking `mint` and tapping `◀` once shows
+    `3 / 4`; nothing is sent yet. `SAVE` sends one `/game/update` with `theme: "mint"` and `position: 3`. After a
+    mocked 200 (with `games` re-sorted), the strip order is SMB, SMB3, Dr. Mario, Tetris and
+    the Dr. Mario bezel computes `--game: #5fffd0`.
+14. On a game with runs, `DELETE` is disabled and `HAS n RUNS - DELETE THEM FIRST` is shown.
+    On a fixture game with no runs, `DELETE` → `YES, DELETE` sends one `/game/delete`, and
+    after a 200 the game is gone from the strip, the dots and the ALL list.
+15. A player fixture with no runs shows `DELETE PLAYER` in admin mode (a player with runs
+    doesn't). Confirming sends one `/player/delete` and ends on `#/boards` without that chip.
+    A mocked 409 `player_has_scores` shows `DELETE THE RUNS FIRST`.
+
+**Export**
+16. `EXPORT JSON` (captured with `page.waitForEvent("download")`) is named
+    `highsc0re-<today>.json`, parses, has `app`, `exported_at` and the 4 arrays, and each row's
+    keys equal `COLUMNS` for that file. `scores.length` equals the fixture count plus pending
+    rows, and no network request is made.
+17. `EXPORT CSV` is named `highsc0re-scores-<today>.csv`, starts with `﻿`, has the header
+    `played_at,platform,game,initials,score,note`, one line per score, newest first. A fixture
+    note `=SUM(A1)` (hand-edited) comes out as `'=SUM(A1)`. A note containing a comma and a
+    quote round-trips through `parseCSV`.
+
+**Look**
+18. With each new sheet open and with the confirm step showing: no horizontal scroll at 390px,
+    every button/chip/swatch/icon button ≥44px tall, every bordered box `border-radius: 10px`
+    (the sheet: top corners only), no glowing text on a background, axe-core finds no
+    contrast violations, and under `reducedMotion: "reduce"` nothing animates.
+19. No literal UI string outside `STRINGS` (the M1 grep check).
+
+**Worker (`node --test`, fake GitHub)**
+20. All five routes: 403 without the admin header, 403 with the raw password (token only),
+    403 with an expired token, 401 without the write key.
+21. `/score/update`: every 2.2 rule gives `invalid_field` with the right `field`; unknown
+    `id` and unknown `player_id` give 404; the row keeps `game_id`, `device`, `created_at`,
+    and `display` equals the new value; other rows stay byte-for-byte; the commit message is
+    `Edit: <id> <player_id> <game_id> <value>`; an identical resend gives `unchanged: true`
+    and **no** commit.
+22. `/score/delete`: the row is removed and every other byte of `scores.csv` is unchanged;
+    message `Delete: <id> ...`; a resend gives `deleted: false` with no commit. A `/score`
+    with a brand-new id after the delete still works.
+23. `/game/update`: `game_exists` against another game on the same platform (409), but
+    keeping its own title is fine; the `id` never changes; `position` re-sorts as specified
+    (moving the 4th of 4 to 1 gives sorts 10..40 in the new order); out-of-range `position`
+    gives `invalid_field`; a non-moving edit leaves every other row's bytes unchanged.
+24. `/game/delete` and `/player/delete`: 409 `game_has_scores` / `player_has_scores` when
+    referenced; removal when not; `deleted: false` when already gone.
+25. Each route: PATCH 422, 422, 200 succeeds after 3 full re-reads; five 422s give 503 `busy`
+    within 45 fetches. A `/score/delete` that interleaves with another writer's `/score`
+    keeps the other score.
+26. **Regression:** the M1–M4 suites pass, including `/score` idempotency and `/game`.
+
+**Out of scope:** player rename (initials are the id), merging in one step (move runs one by
+one, then delete the empty player), deactivating or hiding a single game (O19), changing a
+score's game, bulk edit or delete, an undo button (git history is the undo), restoring from
+an export, editing platforms, SMS/SNES catalogs.
 
 ### M6: PWA and deploy
 
@@ -1127,16 +1396,41 @@ one row per player.
   later if the owner wants it.
 - **O10. Catalog size:** *Default: 100–150 best-known titles per platform*, hand-curated.
   Anything missing is added as free text.
+- **O11. Who may edit and delete:** *Default: reuse M4's admin password and 12-hour token.*
+  One password for everything admin. A separate "score editor" password would mean a second
+  secret, prompt and token type for the same honour-system gate.
+- **O12. Hard or soft delete of a score:** *Default: hard delete* (the row leaves
+  `scores.csv`). Git history is the undo and the backup. Soft delete would add a column to
+  `scores.csv` and a filter in every view for little gain.
+- **O13. Deleting a game that has runs:** *Default: blocked* (409 `game_has_scores`). The
+  real use is undoing a mistaken add, which has no runs. A cascade would wipe a family's
+  history with one tap. The alternative is cascade-with-confirm.
+- **O14. Players:** *Default: minimal.* No rename (the initials are the id) and no one-tap
+  merge. To fix `SCK` → `SKC`, edit each run's player to `SKC`, then `DELETE PLAYER` on the
+  now-empty `SCK`. Deleting is allowed only with no runs, and the freed initials (or a freed
+  game id) may be used again. That's the one exception to "ids are never reused", and it's
+  safe because nothing points at the old row.
+- **O15. Excel-friendly CSV export:** *Default: yes*, the export file starts with a UTF-8
+  BOM so accents show in Excel. The repo CSVs stay BOM-free.
+- **O16. Icon choice when editing a game:** *Default: yes*, in the edit sheet only:
+  `cart` + the 6 genre icons, plus the game's current title icon if it has one. The add-game
+  modal stays as in M4 (O9).
+- **O17. An edit that makes a new record:** *Default: no NEW HIGH SCORE! screen*, just the
+  `UPDATED · 1ST` toast. Edits are corrections.
+- **O18. Edit controls on the front-page board:** *Default: no.* Board row → player page →
+  `EDIT` keeps the bezel grid untouched and stops accidental edits from the couch.
+- **O19. Hiding a game without deleting it:** *Default: no.* Move it to the end with ORDER
+  instead. A per-game `active` column can come later if needed.
 - *Resolved by the new catalog approach:* O1 (Japan-only titles: no, the catalog is
   NA/EU only) and O2 (catalog script: dropped, with no scraping).
 
 **Later (explicitly not planned now):**
 - The `time`, `progress` and `versus` score types.
 - An online game database such as IGDB, for metadata and cover art.
-- Changing a game's theme after it's created.
-- Editing or deleting games and players in the UI.
+- Renaming players, one-tap merges, hiding a game, and restoring from an export (game and
+  score edits and deletes are in M5).
 - Japan-only catalog titles, and SMS/SNES catalogs (when those consoles are switched on).
-- An icon picker.
+- An icon picker in the add-game modal.
 
 ## 6. Manual setup steps (owner only)
 
@@ -1166,6 +1460,15 @@ The repo `wonderdk/highsc0re` already exists and is public.
 3. **GitHub Pages:** go to the repo's Settings → Pages. Set Source to *Deploy from a branch*,
    Branch to `main`, folder `/ (root)`, and Save. After about a minute, open
    `https://wonderdk.github.io/highsc0re/`.
+   - The repo has an empty **`.nojekyll`** file at the root, so Pages serves the files as
+     they are. Without it, Jekyll's build failed on a literal `{{` in `PLAN.md`. **Never
+     delete it**, and don't rely on anything Jekyll does (no `_config.yml`, no Liquid, no
+     front matter). Every page and data file is plain static content.
+   - **Deploy order, every milestone that changes both:** deploy the Worker **first**
+     (`cd worker; npx wrangler deploy`), check it answers, **then** push the page. A new page
+     against an old Worker gets 404 on the new routes; an old page against a new Worker
+     keeps working, because routes are only ever added. Worker commits land on `main` all
+     the time, so `git pull --rebase` before pushing.
 4. **Smoke test:** save a score with new initials on your phone and check that a
    `Score: ...` commit appears in the repo. Then check that the score shows up on a second
    phone. After M4, add a game through `ALL → + GAME` with the admin password.
@@ -1174,6 +1477,17 @@ The repo `wonderdk/highsc0re` already exists and is public.
    keeps working either way.
 5. **After M4 is pushed:** run `cd worker; npx wrangler deploy` (the new `/game` and
    `/admin/check` routes), and make sure the `ADMIN_PASSWORD` secret is set (step 2).
+5b. **M5:** run `cd worker; npx wrangler deploy` (the five edit/delete routes) **before**
+   pushing the M5 `index.html` (step 3's order). No new secrets. Smoke test: log in with
+   `ALL → ADMIN`, edit one of your own runs and change it back (two `Edit:` commits appear),
+   and tap `EXPORT JSON`.
+5c. **Optional: rate-limit the admin routes.** The token is HMAC-signed and the password is
+   only accepted on `/admin/check`, so this is belt-and-braces against password guessing.
+   Cloudflare's WAF rate-limiting rules are set per **zone** (Security → WAF → Rate limiting
+   rules), so they apply only if the Worker is served from a custom domain on a zone you own,
+   not from `*.workers.dev`. If you move it to a custom domain: a rule for
+   `URI Path starts with "/admin/"`, 10 requests per minute per IP, action *Block* for
+   10 minutes. Then tell the builder the new `WORKER_URL`. On `workers.dev`, skip this step.
 6. **Install on your phone:** on Android, Chrome → menu → Install app. On iPhone, Safari →
    Share → Add to Home Screen.
 7. **If the token expires,** saves fail with `github_error` (401). Create a new token (step 1)

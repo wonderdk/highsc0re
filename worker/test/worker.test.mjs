@@ -612,3 +612,222 @@ test("/game game_exists uses the page's normalisation: punctuation, accents, lea
   assert.equal((await addGame(fakeGithub({ games }), { platform_id: "gb", title: "pokemon red version" })).status, 409);
   assert.equal((await addGame(fakeGithub({ games }), { platform_id: "nes", title: "Wizards and Warriors" })).status, 409);
 });
+
+/* ---------- M5: edit, delete ---------- */
+const JAM = "jam,JAM,2026-12-01T00:00:00.000Z\n", SKC = "skc,SKC,2026-12-01T00:00:00.000Z\n";
+const PLAYERS = EMPTY.players + JAM + SKC;
+const row = (id, game, player, value, note = "", at = "2026-12-01") => `${id},${game},${player},${value},${value},${at},${note},d_x,2026-12-01T00:00:0${id.slice(-1)}Z\n`;
+const SCORES = EMPTY.scores + row("s_aaaaaaaaa1", "tetris-gb", "jam", 100) + row("s_aaaaaaaaa2", "tetris-gb", "skc", 200) + row("s_aaaaaaaaa3", "dr-mario-gb", "jam", 50);
+const world = (opts = {}) => fakeGithub({ players: PLAYERS, scores: SCORES });
+const upd = (over = {}) => ({ id: "s_aaaaaaaaa1", player_id: "jam", value: 300, played_at: "2026-12-02", note: "fixed", ...over });
+const EDIT_ROUTES = ["/score/update", "/score/delete", "/game/update", "/game/delete", "/player/delete"];
+const edit = async (gh, path, body, opts = {}) => call(gh, body, { path, admin: await getToken(), ...opts });
+const gameUpd = (over = {}) => ({ id: "dr-mario-gb", title: "Dr. Mario", theme: "pink", icon: "pill", ...over });
+
+test("M5 routes need the write key and the admin token (not the password)", async () => {
+  const exp = String(Math.floor(Date.now() / 1000) - 5);
+  const expired = exp + "." + await hmac("pw", exp);
+  for (const path of EDIT_ROUTES) {
+    const gh = world();
+    assert.equal((await call(gh, upd(), { path, key: "" })).status, 401, path);
+    assert.equal((await call(gh, upd(), { path })).status, 403, path);
+    assert.equal((await call(gh, upd(), { path, admin: "pw" })).status, 403, path);
+    assert.equal((await call(gh, upd(), { path, admin: expired })).status, 403, path);
+    assert.equal(gh.calls.length, 0);
+  }
+});
+
+test("/score/update: edits four fields in place, keeps game, device, created_at, one commit", async () => {
+  const gh = world();
+  const r = await edit(gh, "/score/update", upd({ player_id: "skc" }));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.unchanged, false);
+  const rows = gh.rows("scores");
+  assert.deepEqual(rows.map(s => s.id), ["s_aaaaaaaaa1", "s_aaaaaaaaa2", "s_aaaaaaaaa3"]);
+  const s = rows[0], old = parseCSV(SCORES, COLUMNS.scores)[0];
+  assert.deepEqual([s.player_id, s.value, s.display, s.played_at, s.note], ["skc", "300", "300", "2026-12-02", "fixed"]);
+  assert.deepEqual([s.game_id, s.device, s.created_at], [old.game_id, old.device, old.created_at]);
+  assert.equal(gh.commits[gh.head].message, "Edit: s_aaaaaaaaa1 skc tetris-gb 300");
+  // other rows byte for byte
+  assert.deepEqual(gh.file("scores").split("\n").slice(2), SCORES.split("\n").slice(2));
+  assert.deepEqual(gh.lastTree.tree.map(e => e.path), ["data/scores.csv"]);
+});
+
+test("/score/update: an identical resend is unchanged and writes nothing", async () => {
+  const gh = world();
+  await edit(gh, "/score/update", upd());
+  const head = gh.head;
+  const again = await edit(gh, "/score/update", upd());
+  assert.equal(again.status, 200);
+  assert.equal(again.body.unchanged, true);
+  assert.equal(again.body.commit, null);
+  assert.equal(gh.head, head);
+});
+
+test("/score/update: validation and 404s", async () => {
+  const cases = [
+    [{ id: "bad" }, "id"], [{ value: "5" }, "value"], [{ value: 1.5 }, "value"], [{ value: -1 }, "value"], [{ value: 10000000000 }, "value"],
+    [{ played_at: "2026-13-40" }, "played_at"], [{ played_at: "1984-01-01" }, "played_at"], [{ played_at: "2099-01-01" }, "played_at"],
+    [{ note: "x".repeat(141) }, "note"], [{ note: "=1+1" }, "note"], [{ note: "a\u0007" }, "note"], [{ note: undefined }, "note"],
+    [{ player_id: "J!M" }, "player_id"], [{ player_id: undefined }, "player_id"],
+  ];
+  for (const [over, field] of cases) {
+    const gh = world();
+    const r = await edit(gh, "/score/update", upd(over));
+    assert.equal(r.status, 400, JSON.stringify(over));
+    assert.equal(r.body.field, field, JSON.stringify(over));
+    assert.equal(gh.patches, 0);
+  }
+  const a = await edit(world(), "/score/update", upd({ id: "s_zzzzzzzzzz" }));
+  assert.deepEqual([a.status, a.body.field], [404, "id"]);
+  const b = await edit(world(), "/score/update", upd({ player_id: "zzz" }));
+  assert.deepEqual([b.status, b.body.field], [404, "player_id"]);
+});
+
+test("/score/update: a non-points game is unsupported_score_type", async () => {
+  const games = seed("games") + "race-gb,gb,Race,time,sky,cart,50,,2026-12-09T00:00:00Z\n";
+  const scores = SCORES + row("s_aaaaaaaaa4", "race-gb", "jam", 5);
+  const r = await edit(fakeGithub({ games, players: PLAYERS, scores }), "/score/update", upd({ id: "s_aaaaaaaaa4" }));
+  assert.equal(r.body.error, "unsupported_score_type");
+});
+
+test("/score/delete: removes one row, other bytes unchanged, resend is deleted:false", async () => {
+  const gh = world();
+  const r = await edit(gh, "/score/delete", { id: "s_aaaaaaaaa2" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.deleted, true);
+  assert.equal(gh.file("scores"), SCORES.split("\n").filter(l => !l.startsWith("s_aaaaaaaaa2")).join("\n"));
+  assert.equal(gh.commits[gh.head].message, "Delete: s_aaaaaaaaa2 skc tetris-gb 200");
+  const head = gh.head;
+  const again = await edit(gh, "/score/delete", { id: "s_aaaaaaaaa2" });
+  assert.deepEqual([again.body.deleted, again.body.commit], [false, null]);
+  assert.equal(gh.head, head);
+  assert.equal((await edit(gh, "/score/delete", { id: "nope" })).body.field, "id");
+  // a brand-new id still works afterwards
+  assert.equal((await call(gh, score({ player_id: "jam", new_player: null }))).status, 200);
+});
+
+test("/game/update: title, theme, icon; id is kept; own title is fine; others' bytes unchanged", async () => {
+  const gh = world();
+  const r = await edit(gh, "/game/update", gameUpd({ title: "Dr. Mario 2", theme: "mint", icon: "gem" }));
+  assert.equal(r.status, 200);
+  const g = gh.rows("games").find(x => x.id === "dr-mario-gb");
+  assert.deepEqual([g.title, g.theme, g.icon, g.sort, g.platform_id], ["Dr. Mario 2", "mint", "gem", "40", "gb"]);
+  assert.equal(gh.commits[gh.head].message, "Edit game: dr-mario-gb");
+  assert.deepEqual(gh.file("games").split("\n").slice(0, 4), seed("games").split("\n").slice(0, 4));
+  const same = await edit(world(), "/game/update", gameUpd({ theme: "mint" }));
+  assert.equal(same.status, 200);
+  const dup = await edit(world(), "/game/update", gameUpd({ title: "  tetris " }));
+  assert.deepEqual([dup.status, dup.body.error], [409, "game_exists"]);
+  // same title on another platform is fine
+  assert.equal((await edit(world(), "/game/update", gameUpd({ title: "Super Mario Bros." }))).status, 200);
+});
+
+test("/game/update: unchanged writes nothing; validation", async () => {
+  const gh = world();
+  const r = await edit(gh, "/game/update", gameUpd());
+  assert.deepEqual([r.body.unchanged, r.body.commit], [true, null]);
+  assert.equal(gh.patches, 0);
+  const same = await edit(gh, "/game/update", gameUpd({ position: 4 }));
+  assert.equal(same.body.unchanged, true);
+  assert.equal(r.body.games.length, 4);                       // a resend after a lost reply still gets the full list
+  assert.deepEqual(same.body.games.map(g => g.id), r.body.games.map(g => g.id));
+  const cases = [[{ title: "" }, "title"], [{ title: "=x" }, "title"], [{ title: "x".repeat(81) }, "title"], [{ theme: "purple" }, "theme"],
+    [{ icon: "mario" }, "icon"], [{ icon: undefined }, "icon"], [{ position: 0 }, "position"], [{ position: 5 }, "position"],
+    [{ position: 1.5 }, "position"], [{ position: "2" }, "position"], [{ id: "BAD ID" }, "id"]];
+  for (const [over, field] of cases) {
+    const r2 = await edit(world(), "/game/update", gameUpd(over));
+    assert.equal(r2.status, 400, JSON.stringify(over));
+    assert.equal(r2.body.field, field, JSON.stringify(over));
+  }
+  assert.equal((await edit(world(), "/game/update", gameUpd({ id: "nope-gb" }))).status, 404);
+});
+
+test("/game/update: position re-sorts (4th to 1st, 1st to last, middle)", async () => {
+  const order = gh => gh.rows("games").sort((a, b) => a.sort - b.sort).map(g => g.id + ":" + g.sort);
+  const gh = world();
+  const r = await edit(gh, "/game/update", gameUpd({ position: 1 }));
+  assert.deepEqual(order(gh), ["dr-mario-gb:10", "super-mario-bros-nes:20", "super-mario-bros-3-nes:30", "tetris-gb:40"]);
+  assert.equal(r.body.games.length, 4);
+  const gh2 = world();
+  await edit(gh2, "/game/update", gameUpd({ id: "super-mario-bros-nes", title: "Super Mario Bros.", theme: "sky", icon: "brick", position: 4 }));
+  assert.deepEqual(order(gh2), ["super-mario-bros-3-nes:10", "tetris-gb:20", "dr-mario-gb:30", "super-mario-bros-nes:40"]);
+  const gh3 = world();
+  await edit(gh3, "/game/update", gameUpd({ position: 2 }));
+  assert.deepEqual(order(gh3), ["super-mario-bros-nes:10", "dr-mario-gb:20", "super-mario-bros-3-nes:30", "tetris-gb:40"]);
+});
+
+test("/game/update: rows on inactive platforms keep their relative place", async () => {
+  const games = seed("games") + "snes-game-snes,snes,Snes Game,points,violet,cart,15,,2026-12-09T00:00:00Z\n";
+  const gh = fakeGithub({ games, players: PLAYERS, scores: SCORES });
+  await edit(gh, "/game/update", gameUpd({ position: 1 }));
+  const ids = gh.rows("games").sort((a, b) => a.sort - b.sort).map(g => g.id);
+  assert.deepEqual(ids, ["dr-mario-gb", "super-mario-bros-nes", "snes-game-snes", "super-mario-bros-3-nes", "tetris-gb"]);
+  assert.equal((await edit(fakeGithub({ games, players: PLAYERS, scores: SCORES }), "/game/update", gameUpd({ position: 5 }))).body.field, "position");
+});
+
+test("/game/delete and /player/delete: blocked while referenced, removed when free, gone is deleted:false", async () => {
+  const gh = world();
+  const a = await edit(gh, "/game/delete", { id: "tetris-gb" });
+  assert.deepEqual([a.status, a.body.error], [409, "game_has_scores"]);
+  const b = await edit(gh, "/player/delete", { id: "jam" });
+  assert.deepEqual([b.status, b.body.error], [409, "player_has_scores"]);
+  assert.equal(gh.patches, 0);
+
+  const free = fakeGithub({ players: PLAYERS + "zzz,ZZZ,2026-12-01T00:00:00.000Z\n", scores: SCORES });
+  const g = await edit(free, "/game/delete", { id: "super-mario-bros-nes" });
+  assert.equal(g.body.deleted, true);
+  assert.equal(free.commits[free.head].message, "Delete game: super-mario-bros-nes");
+  assert.equal(free.rows("games").length, 3);
+  const p = await edit(free, "/player/delete", { id: "zzz" });
+  assert.equal(p.body.deleted, true);
+  assert.equal(free.commits[free.head].message, "Delete player: zzz");
+  assert.deepEqual(free.rows("players").map(x => x.id), ["jam", "skc"]);
+  const head = free.head;
+  for (const [path, id] of [["/game/delete", "super-mario-bros-nes"], ["/player/delete", "zzz"]]) {
+    const again = await edit(free, path, { id });
+    assert.deepEqual([again.body.deleted, again.body.commit], [false, null]);
+  }
+  assert.equal(free.head, head);
+  assert.equal((await edit(free, "/player/delete", { id: "ZZZZ" })).status, 400);
+  assert.equal((await edit(free, "/game/delete", { id: "Bad Id" })).status, 400);
+  // initials are free again
+  assert.equal((await call(free, score({ new_player: { initials: "ZZZ" } }))).status, 200);
+});
+
+test("M5 routes: PATCH 422, 422, 200 re-reads three times; five 422s is 503 within 45 fetches", async () => {
+  const bodies = {
+    "/score/update": upd(), "/score/delete": { id: "s_aaaaaaaaa1" }, "/game/update": gameUpd({ theme: "mint" }),
+    "/game/delete": { id: "x-nes" }, "/player/delete": { id: "zzz" },
+  };
+  const make = statuses => fakeGithub({ players: PLAYERS + "zzz,ZZZ,2026-12-01T00:00:00.000Z\n", scores: SCORES, games: seed("games") + "x-nes,nes,X,points,red,cart,50,,2026-12-09T00:00:00Z\n" }, { patchStatuses: statuses });
+  for (const path of EDIT_ROUTES) {
+    const gh = make([422, 422]);
+    assert.equal((await edit(gh, path, bodies[path])).status, 200, path);
+    assert.equal(gh.calls.filter(c => c === "GET git/ref/heads/main").length, 3, path);
+    const busy = make([422, 422, 422, 422, 422]);
+    const r = await edit(busy, path, bodies[path]);
+    assert.deepEqual([r.status, r.body.error], [503, "busy"], path);
+    assert.ok(busy.calls.length <= 45, path + " fetches " + busy.calls.length);
+  }
+});
+
+test("/score/delete interleaved with another writer's /score keeps the other score", async () => {
+  const gh = world();
+  const origFetch = gh.fetch;
+  let injected = false;
+  const other = score({ player_id: "jam", new_player: null, value: 77 });
+  gh.fetch = async (url, init) => {
+    if (!injected && String(url).includes("git/refs/heads/main") && init && init.method === "PATCH") {
+      injected = true;
+      globalThis.fetch = origFetch;
+      assert.equal((await call(gh, other)).status, 200);
+    }
+    return origFetch(url, init);
+  };
+  const r = await edit(gh, "/score/delete", { id: "s_aaaaaaaaa1" });
+  assert.equal(r.status, 200);
+  const ids = gh.rows("scores").map(s => s.id);
+  assert.ok(ids.includes(other.id));
+  assert.ok(!ids.includes("s_aaaaaaaaa1"));
+});
