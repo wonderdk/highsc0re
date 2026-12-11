@@ -12,6 +12,7 @@ module.exports = defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}/highsc0re/`,
     trace: "off",
+    serviceWorkers: "block",   // M6: only pwa.spec.js turns the service worker on
   },
   webServer: {
     // Static server over the repo root (the app has no build step). -c-1 disables caching.

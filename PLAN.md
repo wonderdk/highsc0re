@@ -1,7 +1,7 @@
 # HIGHSC0RE plan
 
-Status: M1–M4 built and live. M5 (edit, delete, export) refined 2026-12-10, with new open
-questions O11–O19 in section 5. The visual reference is `design/mockup.html`.
+Status: M1–M5 built and live. M6 (PWA: installable app) refined 2026-12-11, with new open
+questions O20–O25 in section 5. The visual reference is `design/mockup.html`.
 
 ## 1. Goal
 
@@ -26,7 +26,8 @@ data/platforms.csv  data/games.csv  data/players.csv  data/scores.csv
 data/catalog/gb.json  data/catalog/nes.json             (M4, curated static title lists)
 worker/src/index.js  worker/src/csv.js  worker/wrangler.toml  worker/test/worker.test.mjs
 tests/                        Playwright + node --test (tester only; own package.json)
-manifest.json  sw.js  icon.svg  icon-192.png  icon-512.png  (M6)
+manifest.json  sw.js  icon.svg  icon-192.png  icon-512.png  icon-maskable-512.png
+apple-touch-icon.png  tests/tools/make-icons.mjs                    (M6)
 ```
 
 - **Font:** Press Start 2P (the one Google Font) for **all** text, uppercase, per CLAUDE.md
@@ -501,8 +502,9 @@ top-level function that tests can call through `page.evaluate`):
   the session.
 - If the fetch fails, the modal shows `CATALOG OFFLINE - TYPE THE NAME` and free text still
   works.
-- The service worker (M6) may cache the catalog (network-first). It must never cache `.csv`
-  files, as CLAUDE.md requires.
+- The service worker (M6) does **not** cache the catalog (O23): adding a game needs the
+  Worker, so an offline catalog has no use. It must never cache `.csv` files, as CLAUDE.md
+  requires.
 
 **Spot-check titles** that must be present (used by the M4 test):
 
@@ -1285,37 +1287,216 @@ one, then delete the empty player), deactivating or hiding a single game (O19), 
 score's game, bulk edit or delete, an undo button (git history is the undo), restoring from
 an export, editing platforms, SMS/SNES catalogs.
 
-### M6: PWA and deploy
+### M6: PWA (installable app)
 
-**Files:** `manifest.json`, `sw.js`, `icon.svg`, `icon-192.png`, `icon-512.png`, `index.html`
-(manifest link, SW registration, `apple-touch-icon`, `theme-color: #02030a`), `README.md`.
+The family puts HIGHSC0RE on their home screens. It opens full screen like an app, with the
+gold coin as its icon, and with no wifi it still shows the last boards it saw. No Worker
+change, no CSV change.
 
-- `sw.js` copies the structure of bekindrewind's (a `VERSION` constant, network-first shell,
-  cache as fallback), with one critical difference.
-  - bekindrewind's SW caches every same-origin GET, which would include `data/*.csv`.
-  - Here, a request whose path ends in `.csv`, or that goes to `api.github.com` or
-    `WORKER_URL`, must **return early with no `respondWith`**.
-  - `data/catalog/*.json` may be cached: it's static and isn't score data.
-- **The PNG icons are flagged.** With no build step, the builder takes `icon.svg` from the M3
-  coin favicon (the same pixel coin, centred on `#02030a` with padding for maskable
-  icons) and renders the PNGs once with a throwaway Playwright script in
-  `tests/`. The PNGs are committed. They're the only generated binary files.
+**Files:**
+- New: `manifest.json`, `sw.js`, `icon.svg`, `icon-192.png`, `icon-512.png`,
+  `icon-maskable-512.png`, `apple-touch-icon.png`, `tests/tools/make-icons.mjs`
+- `index.html`: `<head>` tags, SW registration, the offline flag and `OFFLINE` badge,
+  safe-area CSS, new `STRINGS`
+- `README.md`: install steps and the kill-switch `sw.js` text (section 6, step 8)
+- `tests/pwa.spec.js`; `tests/playwright.config.js` gets `serviceWorkers: "block"` in the
+  shared `use` (see Testing)
+
+#### Constraints from the existing code
+
+- The viewport meta lacks `viewport-fit=cover`, so on iPhone every existing
+  `env(safe-area-inset-bottom)` (`.foot`, `.sheet`, `.toast`) is **0 today**. M6 adds it.
+- `readFile()` silently falls back to the stale `hs_cache` copy, so the page currently can't
+  tell it is offline. M6 adds a flag (below).
+- Boot already renders from `hs_cache` before any network call, so the offline shell needs no
+  new data logic.
+- The Google Font is a cross-origin stylesheet loaded without `crossorigin`, so its CSS
+  response is **opaque** and its URL varies by browser. It can't be precached, only cached at
+  runtime (O20).
+- The favicon is a data URI of 16×16 `<rect>`s (gold `#ffcc33`, shade `#c98a00`, shine
+  `#fff6b0`). It is the single source for every icon. The logo's in-page coin is CSS and is
+  not used.
+- Tests read `?data=tests/fixtures`, so fixture CSVs live outside `data/`. A path denylist
+  would miss them; the SW uses an **allowlist** instead.
+- GitHub Pages sends `Cache-Control: max-age=600` and its CDN may hold a file for up to
+  10 minutes. Nothing on our side can shorten the CDN part.
+
+#### `manifest.json`
+
+| key | value |
+|---|---|
+| `id` | `"./"` |
+| `name` / `short_name` | `"HIGHSC0RE"` / `"HIGHSC0RE"` (9 characters, fits under a home-screen icon) |
+| `description` | `"Arcade high scores for consoles that can't save"` |
+| `start_url` / `scope` | `"./"` / `"./"`. Relative to the manifest, so both resolve to `/highsc0re/`. Routes are hash-only, so nothing else is needed. |
+| `display` | `"standalone"` |
+| `orientation` | `"portrait"` (O25; Android only, iOS ignores it) |
+| `background_color` / `theme_color` | `"#02030a"` / `"#02030a"` (`--bg`) |
+| `icons` | `icon.svg` (`sizes: "any"`, `image/svg+xml`, `purpose: "any"`); `icon-192.png` and `icon-512.png` (`purpose: "any"`); `icon-maskable-512.png` (`512x512`, `purpose: "maskable"`) |
+
+No `screenshots`, `shortcuts` or `categories`.
+
+#### Icons (the gold pixel coin, no build step)
+
+- `icon.svg`: `viewBox="0 0 16 16"`, `shape-rendering="crispEdges"`, transparent background,
+  with **exactly** the favicon's rects and colours (a test compares them).
+- The PNGs are rendered **once** by `tests/tools/make-icons.mjs`, a dev-only script that uses
+  the tester's Playwright (no npm for the page). It builds an inline SVG per size: a full-bleed
+  `#02030a` square, then the coin grid scaled by an **integer** cell size and centred, so the
+  pixels stay crisp. It screenshots each at `deviceScaleFactor: 1`. The PNGs and the script
+  are committed. The script is re-run only when the coin changes.
+
+  | file | canvas | cell | coin box | why |
+  |---|---|---|---|---|
+  | `icon-192.png` | 192 | 10px | 160 | `any`: fills the icon with a small margin |
+  | `icon-512.png` | 512 | 28px | 448 | `any` |
+  | `icon-maskable-512.png` | 512 | 18px | 288 | the 288px box's diagonal (407px) sits inside the 409px (80%) maskable safe circle |
+  | `apple-touch-icon.png` | 180 | 9px | 144 | opaque, because iOS fills transparency with black and rounds the corners itself |
+
+- The coin is our own 16×16 drawing. No trademarked art, logos or sprites.
+
+#### iOS and safe areas (`index.html` `<head>` and CSS)
+
+- Viewport: `width=device-width, initial-scale=1.0, viewport-fit=cover`.
+- `<link rel="manifest" href="manifest.json">`,
+  `<link rel="apple-touch-icon" href="apple-touch-icon.png">`,
+  `<meta name="theme-color" content="#02030a">`,
+  `<meta name="apple-mobile-web-app-capable" content="yes">`,
+  `<meta name="mobile-web-app-capable" content="yes">`,
+  `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">` (O24),
+  `<meta name="apple-mobile-web-app-title" content="HIGHSC0RE">`. This is the bekindrewind set.
+- The favicon `<link>` stays the inline data URI.
+- CSS:
+  - `.top`: `padding-top: calc(8px + env(safe-area-inset-top))`, so the logo sits below the
+    notch.
+  - `#app`: `padding-left/right: env(safe-area-inset-left/right)`, for landscape.
+  - `.modal .sheet`: `max-height` also subtracts `env(safe-area-inset-top)`.
+  - `.celebrate` (NEW HIGH SCORE!): padding on all four insets.
+  - The existing bottom insets stay as they are. They start working once `viewport-fit=cover`
+    is in.
+
+#### `sw.js`
+
+The structure is bekindrewind's: a `VERSION` constant, a precache on install, `skipWaiting`,
+old caches deleted and `clients.claim()` on activate, and a network-first shell. The one
+deliberate difference is an **allowlist**: the SW calls `respondWith` only for the cases
+below. Every other request (any `.csv`, `api.github.com`, `WORKER_URL`, `data/catalog/*.json`,
+anything non-GET) returns early, untouched, so the browser handles it as if there were no SW.
+
+- `VERSION = "hs-v1"`, one cache. Bump it whenever `sw.js` logic or the `PRECACHE` list
+  changes. An `index.html`-only change needs **no** bump (network-first refreshes it).
+- `PRECACHE`: `./`, `./index.html`, `./manifest.json`, `./icon.svg`, `./icon-192.png`,
+  `./icon-512.png`, `./icon-maskable-512.png`, `./apple-touch-icon.png`. Each is fetched with
+  `cache: "reload"` so the install bypasses the HTTP cache.
+- **Navigations** (`request.mode === "navigate"`, same origin, inside the scope):
+  - fetch with `cache: "no-cache"`, so the browser revalidates `index.html` (a cheap 304)
+    instead of trusting its 10-minute HTTP cache;
+  - on a 200, store a copy under `./index.html` and return it;
+  - on a network error, return the cached `./index.html`.
+- **Precached files** (same origin, path in `PRECACHE`, GET): cache first, then network.
+- **Font** (O20):
+  - `fonts.googleapis.com`: network first, cache fallback;
+  - `fonts.gstatic.com`: cache first;
+  - store a response if `res.ok || res.type === "opaque"`.
+  - Offline on a phone that never loaded the font online, the page falls back to
+    `monospace`. That's acceptable.
+- No `message` handler, push, sync or periodic sync.
+
+**Registration** (`index.html`, after `load`, only if `"serviceWorker" in navigator`):
+`navigator.serviceWorker.register("sw.js", { scope: "./", updateViaCache: "none" })`.
+`updateViaCache: "none"` makes every update check bypass the HTTP cache for `sw.js`. A
+failure is logged with `console.warn` and nothing else.
+
+**Update strategy (O21):** network-first plus `skipWaiting` and `clients.claim`, with no
+UPDATE toast and no automatic reload.
+- A deploy reaches a phone the next time the app is opened or reloaded after the Pages CDN
+  has the new file, so within about 10 minutes.
+- A page that is already open keeps its old JS until it is reloaded. A reload in the middle
+  of typing a score is worse than a slightly old build.
+- Data is unaffected: the CSVs are never cached and are re-read on focus as before.
+
+#### Offline notice (`index.html`)
+
+- A new flag `NET.offline`:
+  - `readFile()` reports when it returned the **stale** `hs_cache` copy because both the API
+    and the relative fetch failed.
+  - After `readAll()`, `NET.offline = navigator.onLine === false || every file came back
+    stale`. Any fresh file sets it to `false`.
+  - On `window` `offline`, set it to `true` and re-render. On `online`, call `refresh()`.
+- While `NET.offline` and `DB` is set, `topBar()` shows `STRINGS.offline = "OFFLINE"` in the
+  badge slot (`.badge`, `g-yellow`, no blink). It takes precedence over `ADMIN`.
+- No cache at all and offline (a first visit with no network): the existing load-error screen,
+  unchanged.
+- Saving offline: no new code. The existing `fetch` failure gives `NO CONNECTION - TAP TO
+  RETRY` in the sheet (and the same in the admin sheets). There's no queue and no background
+  sync.
+
+#### Install prompt (O22)
+
+None in the app: no `INSTALL` button and no iOS hint. The owner installs on the family phones
+using section 6, step 6. Without a `beforeinstallprompt` handler, Android Chrome shows its own
+mini-infobar or menu item, and that's enough.
+
+#### Testing
+
+- `playwright.config.js` gets `serviceWorkers: "block"` in the shared `use`, so the M1–M5
+  suites stay deterministic. `tests/pwa.spec.js` sets `test.use({ serviceWorkers: "allow" })`
+  and mocks with **`context.route`**, which also sees requests the SW makes.
+- Fonts are mocked in `pwa.spec.js`: `fonts.googleapis.com` gets a fixture CSS with one
+  `@font-face` pointing at `fonts.gstatic.com/x.woff2`, and that gets a fixture body. Nothing
+  hits the real internet.
+- The static server already serves the repo at `/highsc0re/` on localhost, where SWs are
+  allowed. The `-c-1` flag means the test server sends no HTTP caching.
 
 **Acceptance:**
-1. `manifest.json` has `start_url: "./"`, `scope: "./"`, `display: "standalone"` and
-   `background_color: "#02030a"`, plus icons at 192, 512 and SVG.
-2. The SW registers. An offline reload shows the front page from `hs_cache`, plus an
-   `OFFLINE` badge. Tapping SAVE in the sheet while offline shows the existing
-   `NO CONNECTION - TAP TO RETRY` message (from M2) and sends nothing.
-3. After `data/scores.csv`, `data/games.csv` and `api.github.com` are fetched, `caches`
-   contains no `.csv` and no `api.github.com` or `WORKER_URL` entry.
-   `data/catalog/nes.json` may be cached; offline, a cached catalog still loads in the
-   add-game modal.
-4. Bumping `VERSION` deletes the old caches.
-5. Chrome reports the page as installable (a Lighthouse PWA check, or a manual check on
-   Android).
+1. **Manifest:** `GET manifest.json` parses as JSON with the exact values in the table above.
+   Each icon URL returns 200 with the right content type. Each PNG's IHDR width and height
+   match its `sizes`, and its corner pixel is `#02030a` (opaque).
+   `apple-touch-icon.png` is 180×180.
+2. **Installable:** in Chromium, CDP `Page.getInstallabilityErrors` returns an empty list,
+   and `Page.getAppManifest` reports no errors.
+3. **Head tags:** the viewport contains `viewport-fit=cover`; the manifest, apple-touch-icon,
+   theme-color (`#02030a`), status-bar (`black-translucent`) and app-title tags are present.
+   The computed `padding-top` of `.top` is at least 8px. The insets themselves are checked by
+   hand on an iPhone (section 6, step 5d).
+4. **Coin match:** the `<rect>`s (x, y, width, height, fill) in `icon.svg` equal those in the
+   favicon data URI.
+5. **Registration:** after load, `navigator.serviceWorker.ready` resolves with scope ending in
+   `/highsc0re/`, and on reload `navigator.serviceWorker.controller` is not null.
+6. **Never cached, never intercepted:** with the SW controlling the page, load the front page
+   (API mocked), open the add-game modal (catalog fetched), and save a score (Worker mocked).
+   Then:
+   - every response whose URL contains `.csv`, `api.github.com`, `workers.dev` or
+     `data/catalog/` has `response.fromServiceWorker() === false`;
+   - listing every entry of every cache (via `page.evaluate`) finds none of those URLs;
+   - the Worker mock received the POST exactly once.
+   - Repeat the load with `?data=tests/fixtures`: no `tests/fixtures/*.csv` is cached.
+7. **Offline shell:** load once online, wait for `ready`, then `context.setOffline(true)` and
+   reload:
+   - the front page renders the boards from `hs_cache` (the same top row as online);
+   - the `OFFLINE` badge is visible;
+   - opening `+ ADD SCORE` and tapping SAVE shows `NO CONNECTION - TAP TO RETRY`, and no
+     request reaches the Worker mock.
+   - `setOffline(false)` followed by the `online` event clears the badge after the refresh.
+8. **Offline, deep link:** offline, `goto("#/boards")` and `goto("#/player/<id>")` render
+   from the cache.
+9. **No data, no cache:** with an empty `hs_cache` and every API and relative CSV request
+   aborted, the existing load-error screen shows (with `RETRY`). No crash.
+10. **Update:** serve a `sw.js` with `VERSION` replaced by `hs-v2` (via `context.route`), call
+    `registration.update()` and wait for `controllerchange`. `caches.keys()` then equals
+    `["hs-v2"]`.
+11. **Shell refresh:** change `index.html` (serve a copy via the route with an extra
+    `<meta name="hs-test" content="2">`) and reload online. The new tag is present, so the
+    shell is network-first.
+12. **Font:** after one online load, the cache contains the mocked gstatic font URL. After an
+    offline reload, the font response has `fromServiceWorker() === true`.
+13. **Regression:** the M1–M5 suites pass with `serviceWorkers: "block"`, and
+    `tests/strings.spec.js` sees the new `offline` string in `STRINGS`.
 
-**Out of scope:** push notifications, background sync, offline writes.
+**Out of scope:** an install button or iOS hint (O22), an UPDATE toast or auto-reload (O21),
+offline writes or a queue, background sync, push, a navigation timeout for slow wifi, caching
+the catalog (O23), self-hosting the font (O20), splash-screen images for iOS (it shows
+`--bg`), a Worker change.
 
 ## 4. Seed data
 
@@ -1421,6 +1602,28 @@ one row per player.
   `EDIT` keeps the bezel grid untouched and stops accidental edits from the couch.
 - **O19. Hiding a game without deleting it:** *Default: no.* Move it to the end with ORDER
   instead. A per-game `active` column can come later if needed.
+- **O20. The font offline:** *Default: the SW caches the Google Font at runtime* (CSS
+  network-first, font files cache-first). The `<link>` in `index.html` stays as it is. The
+  alternative is self-hosting the Press Start 2P `.woff2` (OFL licence, so allowed) next to
+  `index.html` and precaching it. That works offline from the first install, but it swaps the
+  Google link for a binary file in the repo.
+- **O21. How updates reach phones:** *Default: network-first shell with `skipWaiting` and
+  `clients.claim`, with no UPDATE toast and no auto-reload* (as bekindrewind). A new build
+  shows on the next app open, within about 10 minutes of the push (the Pages CDN). The
+  alternative is an `UPDATE` toast that reloads on tap. That means more code for a family app
+  that is reopened all the time.
+- **O22. Install prompt:** *Default: none in the app.* The owner installs on each phone using
+  section 6, step 6, and Android shows its own install hint. The alternative is an `INSTALL`
+  button on the ALL page (Android `beforeinstallprompt`) plus a one-line iOS
+  `SHARE → ADD TO HOME SCREEN` hint.
+- **O23. Catalog offline:** *Default: not cached.* Adding a game needs the Worker anyway, so
+  an offline catalog has no use. This replaces the earlier "may cache" note in 2.7.
+- **O24. iPhone status bar:** *Default: `black-translucent`* (as bekindrewind): the starfield
+  runs under the clock, and the top bar is padded by the safe-area inset. The alternative is
+  `black`: a plain black bar and no top inset to handle.
+- **O25. Portrait lock:** *Default: yes*, with `orientation: "portrait"` in the manifest. The
+  board is designed for portrait. This applies on Android only; iOS ignores it, and landscape
+  still works there with the side insets.
 - *Resolved by the new catalog approach:* O1 (Japan-only titles: no, the catalog is
   NA/EU only) and O2 (catalog script: dropped, with no scraping).
 
@@ -1488,7 +1691,32 @@ The repo `wonderdk/highsc0re` already exists and is public.
    not from `*.workers.dev`. If you move it to a custom domain: a rule for
    `URI Path starts with "/admin/"`, 10 requests per minute per IP, action *Block* for
    10 minutes. Then tell the builder the new `WORKER_URL`. On `workers.dev`, skip this step.
-6. **Install on your phone:** on Android, Chrome → menu → Install app. On iPhone, Safari →
-   Share → Add to Home Screen.
+5d. **M6:** no Worker deploy and no new secrets. Just `git pull --rebase` and push.
+   - Wait about 10 minutes (the Pages CDN), then open the site in Chrome on the PC.
+     DevTools → Application → Manifest should show the coin icons with no errors, and
+     Service workers should show `sw.js` activated for `/highsc0re/`.
+   - On an iPhone, after step 6: the logo sits below the notch, the `+ ADD SCORE` button and
+     the sheet's SAVE sit above the home bar, and the NEW HIGH SCORE! screen isn't cut off.
+   - In flight mode, open the installed app: the boards show with `OFFLINE`, and SAVE says
+     `NO CONNECTION - TAP TO RETRY`.
+   - **From now on, any milestone that changes `sw.js` or an icon must bump `VERSION` in
+     `sw.js`.** A change to `index.html` alone doesn't need it.
+6. **Install on your phone:** on Android, Chrome → menu → Install app (or Add to Home
+   screen). On iPhone, Safari → Share → Add to Home Screen. If you installed an earlier
+   version this way, delete it from the home screen and add it again, so it picks up the new
+   icon and full-screen mode.
 7. **If the token expires,** saves fail with `github_error` (401). Create a new token (step 1)
    and run `npx wrangler secret put GITHUB_TOKEN` again.
+8. **If a bad service worker ships** (for example the app is stuck on an old or broken page):
+   1. Deleting `sw.js` does **not** help. A 404 on the update check leaves the old SW
+      running.
+   2. Replace `sw.js` with the **kill-switch** text from `README.md` (the builder writes it
+      in M6). It has no fetch handler. On install it calls `skipWaiting`. On activate it
+      deletes every cache, unregisters itself and reloads each open window with
+      `client.navigate(client.url)`.
+   3. Push. Each phone picks it up the next time the app is opened, after the ~10-minute
+      CDN delay. It may need to be opened twice.
+   4. Once the fix is ready, restore the real `sw.js` with a **new** `VERSION` and push.
+   5. Last resort, per phone: clear the site's data in the browser settings. That also
+      wipes `hs_cache`, `hs_device`, `hs_last_player` and the admin session, which is
+      harmless: they rebuild or get asked for again.
